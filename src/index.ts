@@ -8,6 +8,14 @@ const app = express();
 
 app.use(express.json({ limit: '256kb' }));
 
+app.get('/', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'inlove-ai-team',
+    bot: `@${env.CHATINLOVE_BOT_USERNAME}`,
+  });
+});
+
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
