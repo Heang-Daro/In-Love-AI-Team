@@ -27,8 +27,19 @@ if (!fs.existsSync(consentPath)) {
   process.exit(1);
 }
 
+function detectAudioMime(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.mp3') return 'audio/mpeg';
+  if (ext === '.ogg' || ext === '.oga') return 'audio/ogg';
+  if (ext === '.m4a') return 'audio/mp4';
+  if (ext === '.webm') return 'audio/webm';
+  return 'audio/wav';
+}
+
 const sourceB64 = fs.readFileSync(sourcePath).toString('base64');
 const consentB64 = fs.readFileSync(consentPath).toString('base64');
+const sourceMime = detectAudioMime(sourcePath);
+const consentMime = detectAudioMime(consentPath);
 const displayName = displayNameArg?.trim() || 'InLove Creator Voice';
 
 const res = await fetch('https://generativelanguage.googleapis.com/v1beta/voices', {
@@ -45,11 +56,11 @@ const res = await fetch('https://generativelanguage.googleapis.com/v1beta/voices
       display_name: displayName,
       replicated: {
         source_audio: {
-          mime_type: 'audio/wav',
+          mime_type: sourceMime,
           data: sourceB64,
         },
         consent_audio: {
-          mime_type: 'audio/wav',
+          mime_type: consentMime,
           data: consentB64,
         },
       },
