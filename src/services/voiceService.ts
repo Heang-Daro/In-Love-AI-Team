@@ -6,10 +6,10 @@ export type VoiceGender = 'female' | 'male';
 const voiceGenderByScope = new Map<string, VoiceGender>();
 
 const VOICE_REQUEST_PATTERN =
-  /(?:reply\s+(?:with|in)\s+voice|send\s+(?:a\s+)?voice|speak\s+to\s+me|voice\s+note|ឆ្លើយជាសំឡេង|និយាយជាសំឡេង|ផ្ញើសំឡេង|សារសំឡេង|សំឡេងប្រុស|សំឡេងស្រី|voice\s*ប្រុស|voice\s*ស្រី|male\s+voice|female\s+voice)/i;
+  /(?:reply\s+(?:with|in)\s+voice|send\s+(?:a\s+)?voice|speak\s+(?:to\s+me|with\s+voice)|voice\s+note|ឆ្លើយជា(?:សំឡេង|សម្លេង)|និយាយជា(?:សំឡេង|សម្លេង)|ផ្ញើ(?:សំឡេង|សម្លេង)|សារ(?:សំឡេង|សម្លេង)|(?:សំឡេង|សម្លេង)(?:ប្រុស|ស្រី)|(?:ស្តាប់|ស្ដាប់)(?:សំឡេង|សម្លេង)|និយាយ.*(?:ស្តាប់|ស្ដាប់)|voice\s*(?:ប្រុស|ស្រី)|male\s+voice|female\s+voice)/i;
 
-const MALE_VOICE_HINT = /(?:សំឡេង\s*ប្រុស|voice\s*ប្រុស|^\s*ប្រុស\s*$|\b(?:male|man|boy)\b)/i;
-const FEMALE_VOICE_HINT = /(?:សំឡេង\s*ស្រី|voice\s*ស្រី|^\s*ស្រី\s*$|\b(?:female|woman|girl)\b)/i;
+const MALE_VOICE_HINT = /(?:(?:សំឡេង|សម្លេង)\s*ប្រុស|voice\s*ប្រុស|^\s*ប្រុស\s*$|\b(?:male|man|boy)\b)/i;
+const FEMALE_VOICE_HINT = /(?:(?:សំឡេង|សម្លេង)\s*ស្រី|voice\s*ស្រី|^\s*ស្រី\s*$|\b(?:female|woman|girl)\b)/i;
 
 export function setVoiceGender(scopeId: string, gender: VoiceGender): void {
   voiceGenderByScope.set(scopeId, gender);

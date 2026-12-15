@@ -441,4 +441,12 @@ test('supports audio/voice MIME types and detects voice conversation triggers', 
   setVoiceGender('conv_voice_1', 'male');
   assert.equal(resolveTtsVoice('conv_voice_1').voiceId, 'Puck');
   assert.equal(resolveTtsVoice('conv_voice_1', 'សូមឆ្លើយជាសំឡេងស្រី').voiceId, 'Kore');
+  assert.equal(resolveTtsVoice('conv_voice_1', 'សូមឆ្លើយជាសម្លេងប្រុស').voiceId, 'Puck');
+  assert.equal(
+    shouldReplyWithVoice(
+      { messageId: 'm_t2', chatId: 'c1', sender: { id: 'u1', name: 'Alice' } },
+      'ចង់ស្ដាប់សម្លេងរបស់អ្នក',
+    ),
+    true,
+  );
 });
