@@ -194,10 +194,10 @@ export async function synthesizeSpeechAudio(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 25_000);
     try {
-      const edgeVoice = resolveEdgeTtsVoice(
-        options?.gender || env.GEMINI_TTS_DEFAULT_GENDER,
-        options?.lang || 'km',
-      );
+      const activeGender = options?.gender || env.GEMINI_TTS_DEFAULT_GENDER;
+      const activeLang = options?.lang || 'km';
+      const edgeVoice = resolveEdgeTtsVoice(activeGender, activeLang);
+      const voiceProfile = activeGender === 'male' && activeLang === 'km' ? 'heang_daro' : undefined;
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (env.TTS_SERVICE_API_KEY.trim()) {
         headers['X-API-Key'] = env.TTS_SERVICE_API_KEY.trim();
@@ -211,6 +211,7 @@ export async function synthesizeSpeechAudio(
           voice: edgeVoice,
           rate: '+0%',
           pitch: '+0Hz',
+          ...(voiceProfile ? { voice_profile: voiceProfile } : {}),
         }),
       });
 

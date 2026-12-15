@@ -228,13 +228,19 @@ test('validates attachment URLs and supported MIME types safely', () => {
 });
 
 test('generates structured technical research report in Khmer and English', async () => {
-  const enReport = await runTechnicalResearch('PostgreSQL vs MongoDB', 'en');
-  assert.equal(enReport.lang, 'en');
-  assert.ok(enReport.markdown.includes('PostgreSQL vs MongoDB'));
+  const prevKey = env.GEMINI_API_KEY;
+  env.GEMINI_API_KEY = '';
+  try {
+    const enReport = await runTechnicalResearch('PostgreSQL vs MongoDB', 'en');
+    assert.equal(enReport.lang, 'en');
+    assert.ok(enReport.markdown.includes('PostgreSQL vs MongoDB'));
 
-  const kmReport = await runTechnicalResearch('Cloudflare Workers', 'km');
-  assert.equal(kmReport.lang, 'km');
-  assert.ok(kmReport.markdown.includes('Cloudflare Workers'));
+    const kmReport = await runTechnicalResearch('Cloudflare Workers', 'km');
+    assert.equal(kmReport.lang, 'km');
+    assert.ok(kmReport.markdown.includes('Cloudflare Workers'));
+  } finally {
+    env.GEMINI_API_KEY = prevKey;
+  }
 });
 
 test('enforces Group Admin role on group AI settings and uses consistent bot identity', () => {
