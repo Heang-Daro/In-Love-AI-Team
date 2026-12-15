@@ -29,9 +29,11 @@ import {
 import { runTechnicalResearch } from '../src/services/researchService.js';
 import {
   isIncomingVoiceMessage,
+  resolveEdgeTtsVoice,
   resolveTtsVoice,
   setVoiceGender,
   shouldReplyWithVoice,
+  synthesizeSpeechAudio,
 } from '../src/services/voiceService.js';
 import {
   createTask,
@@ -449,4 +451,48 @@ test('supports audio/voice MIME types and detects voice conversation triggers', 
     ),
     true,
   );
+
+  assert.equal(resolveEdgeTtsVoice('female', 'km'), 'km-KH-SreymomNeural');
+  assert.equal(resolveEdgeTtsVoice('male', 'km'), 'km-KH-PisethNeural');
+  assert.equal(resolveEdgeTtsVoice('female', 'en'), 'en-US-AriaNeural');
+  assert.equal(resolveEdgeTtsVoice('male', 'en'), 'en-US-GuyNeural');
+});
+
+test('synthesizeSpeechAudio calls In-Love-TTS-Service when TTS_SERVICE_URL is configured', async () => {
+  const prevUrl = env.TTS_SERVICE_URL;
+  const prevKey = env.TTS_SERVICE_API_KEY;
+  const prevFetch = globalThis.fetch;
+  env.TTS_SERVICE_URL = 'https://in-love-tts-service.onrender.com';
+  env.TTS_SERVICE_API_KEY = 'tts_secret_123';
+
+  let capturedUrl = '';
+  let capturedApiKey = '';
+  let capturedBody: Record<string, unknown> = {};
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    capturedUrl = typeof input === 'string' ? input : input.toString();
+    const hdrs = init?.headers as Record<string, string> | undefined;
+    capturedApiKey = hdrs?.['X-API-Key'] || '';
+    capturedBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+    return new Response(Uint8Array.from([0x49, 0x44, 0x33, 0x04]), {
+      status: 200,
+      headers: { 'Content-Type': 'audio/mpeg' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const audio = await synthesizeSpeechAudio('សួស្តីអ្នកទាំងអស់គ្នា', {
+      gender: 'male',
+      lang: 'km',
+    });
+    assert.ok(audio);
+    assert.equal(capturedUrl, 'https://in-love-tts-service.onrender.com/api/tts');
+    assert.equal(capturedApiKey, 'tts_secret_123');
+    assert.equal(capturedBody.voice, 'km-KH-PisethNeural');
+    assert.equal(audio.mimeType, 'audio/mpeg');
+    assert.equal(audio.fileName, 'voice-reply.mp3');
+  } finally {
+    env.TTS_SERVICE_URL = prevUrl;
+    env.TTS_SERVICE_API_KEY = prevKey;
+    globalThis.fetch = prevFetch;
+  }
 });

@@ -1,7 +1,14 @@
 import { env } from '../config/env.js';
 import type { ChatInLoveWebhookPayload } from '../types/webhook.js';
+import type { SupportedLang } from './languageDetector.js';
 
 export type VoiceGender = 'female' | 'male';
+
+export interface SynthesizedAudio {
+  buffer: Buffer;
+  mimeType: string;
+  fileName: string;
+}
 
 const voiceGenderByScope = new Map<string, VoiceGender>();
 
@@ -25,6 +32,13 @@ export function detectRequestedVoiceGender(text?: string | null): VoiceGender | 
   if (MALE_VOICE_HINT.test(clean)) return 'male';
   if (FEMALE_VOICE_HINT.test(clean)) return 'female';
   return null;
+}
+
+export function resolveEdgeTtsVoice(gender: VoiceGender, lang: SupportedLang = 'km'): string {
+  if (lang === 'en') {
+    return gender === 'male' ? 'en-US-GuyNeural' : 'en-US-AriaNeural';
+  }
+  return gender === 'male' ? 'km-KH-PisethNeural' : 'km-KH-SreymomNeural';
 }
 
 export function resolveTtsVoice(scopeId: string, text?: string | null): {
@@ -156,4 +170,81 @@ export async function synthesizeSpeechWav(
     }
   }
   return null;
+}
+
+/**
+ * Synthesizes speech using `In-Love-TTS-Service` (`TTS_SERVICE_URL`) first when configured,
+ * returning MP3 (`audio/mpeg`), and falls back to Gemini 3.8 TTS WAV if needed.
+ */
+export async function synthesizeSpeechAudio(
+  text: string,
+  options?: { gender?: VoiceGender; voice?: string; lang?: SupportedLang; style?: string },
+): Promise<SynthesizedAudio | null> {
+  const cleanText = text
+    .replace(/[*_`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 2500);
+  if (!cleanText) {
+    return null;
+  }
+
+  const baseUrl = env.TTS_SERVICE_URL.trim().replace(/\/$/, '');
+  if (baseUrl) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25_000);
+    try {
+      const edgeVoice = resolveEdgeTtsVoice(
+        options?.gender || env.GEMINI_TTS_DEFAULT_GENDER,
+        options?.lang || 'km',
+      );
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (env.TTS_SERVICE_API_KEY.trim()) {
+        headers['X-API-Key'] = env.TTS_SERVICE_API_KEY.trim();
+      }
+      const res = await fetch(`${baseUrl}/api/tts`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers,
+        body: JSON.stringify({
+          text: cleanText,
+          voice: edgeVoice,
+          rate: '+0%',
+          pitch: '+0Hz',
+        }),
+      });
+
+      if (res.ok) {
+        const arrBuf = await res.arrayBuffer();
+        if (arrBuf.byteLength > 0) {
+          return {
+            buffer: Buffer.from(arrBuf),
+            mimeType: 'audio/mpeg',
+            fileName: 'voice-reply.mp3',
+          };
+        }
+      } else {
+        const errText = await res.text().catch(() => '');
+        console.warn(`[VoiceService] TTS microservice failed (${res.status}): ${errText.slice(0, 200)}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[VoiceService] TTS microservice error: ${msg}`);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  const wavBuffer = await synthesizeSpeechWav(cleanText, {
+    voice: options?.voice,
+    style: options?.style,
+  });
+  if (!wavBuffer) {
+    return null;
+  }
+  return {
+    buffer: wavBuffer,
+    mimeType: 'audio/wav',
+    fileName: 'voice-reply.wav',
+  };
 }

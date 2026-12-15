@@ -25,3 +25,7 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
+      - key: TTS_SERVICE_URL
+        sync: false
+      - key: TTS_SERVICE_API_KEY
+        sync: false

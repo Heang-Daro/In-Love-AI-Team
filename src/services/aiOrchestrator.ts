@@ -46,7 +46,8 @@ import {
   resolveTtsVoice,
   setVoiceGender,
   shouldReplyWithVoice,
-  synthesizeSpeechWav,
+  synthesizeSpeechAudio,
+  VoiceGender,
 } from './voiceService.js';
 
 interface GeminiDecisionOutput {
@@ -71,15 +72,20 @@ async function sendTextOrVoiceReply(params: {
   text: string;
   preferVoice: boolean;
   voiceId?: string;
+  gender?: VoiceGender;
 }): Promise<void> {
   if (params.preferVoice) {
-    const audioBuf = await synthesizeSpeechWav(params.text, { voice: params.voiceId });
-    if (audioBuf) {
+    const audio = await synthesizeSpeechAudio(params.text, {
+      gender: params.gender,
+      voice: params.voiceId,
+      lang: detectLanguage(params.text),
+    });
+    if (audio) {
       await sendBotMedia({
         chatId: params.chatId,
-        buffer: audioBuf,
-        fileName: 'voice-reply.wav',
-        mimeType: 'audio/wav',
+        buffer: audio.buffer,
+        fileName: audio.fileName,
+        mimeType: audio.mimeType,
         messageType: 'VOICE',
       });
       return;
@@ -591,16 +597,20 @@ async function handleBuiltInCommand(
       return true;
     }
 
-    const { voiceId } = resolveTtsVoice(settings.conversationId, speechArg);
+    const { gender, voiceId } = resolveTtsVoice(settings.conversationId, speechArg);
     const cleanSpeech = speechArg.replace(/^(?:male|female|ប្រុស|ស្រី)\s+/i, '').trim() || speechArg;
     void sendBotChatAction({ chatId, action: 'RECORD_VOICE' });
-    const audioBuf = await synthesizeSpeechWav(cleanSpeech, { voice: voiceId });
-    if (audioBuf) {
+    const audio = await synthesizeSpeechAudio(cleanSpeech, {
+      gender,
+      voice: voiceId,
+      lang: detectLanguage(cleanSpeech),
+    });
+    if (audio) {
       await sendBotMedia({
         chatId,
-        buffer: audioBuf,
-        fileName: 'inlove-ai-voice.wav',
-        mimeType: 'audio/wav',
+        buffer: audio.buffer,
+        fileName: audio.fileName,
+        mimeType: audio.mimeType,
         messageType: 'VOICE',
       });
     } else {
@@ -869,6 +879,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         text: analysis,
         preferVoice: wantsVoiceReply,
         voiceId: activeVoice.voiceId,
+        gender: activeVoice.gender,
       });
       await appendContextMessage(conversationId, {
         messageId: `bot_${payload.updateId}`,
@@ -987,6 +998,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         text: sentBotText,
         preferVoice: wantsVoiceReply,
         voiceId: activeVoice.voiceId,
+        gender: activeVoice.gender,
       });
     }
     if (memoryAllowed && aiOut.memoryToSave) {
