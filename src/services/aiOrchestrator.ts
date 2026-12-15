@@ -63,6 +63,27 @@ const stripFences = (raw: string): string =>
     .replace(/\s*```$/i, '')
     .trim();
 
+async function sendTextOrVoiceReply(params: {
+  chatId: string;
+  text: string;
+  preferVoice: boolean;
+}): Promise<void> {
+  if (params.preferVoice) {
+    const audioBuf = await synthesizeSpeechWav(params.text);
+    if (audioBuf) {
+      await sendBotMedia({
+        chatId: params.chatId,
+        buffer: audioBuf,
+        fileName: 'voice-reply.wav',
+        mimeType: 'audio/wav',
+        messageType: 'VOICE',
+      });
+      return;
+    }
+  }
+  await sendBotMessage({ chatId: params.chatId, text: params.text });
+}
+
 async function callGeminiOrchestrator(params: {
   lang: SupportedLang;
   isGroup: boolean;
@@ -783,19 +804,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         userPrompt: text,
         lang: voiceLang,
       });
-      await sendBotMessage({ chatId, text: analysis });
-      if (wantsVoiceReply) {
-        const audioBuf = await synthesizeSpeechWav(analysis);
-        if (audioBuf) {
-          await sendBotMedia({
-            chatId,
-            buffer: audioBuf,
-            fileName: 'voice-reply.wav',
-            mimeType: 'audio/wav',
-            messageType: 'VOICE',
-          });
-        }
-      }
+      await sendTextOrVoiceReply({ chatId, text: analysis, preferVoice: wantsVoiceReply });
       await appendContextMessage(conversationId, {
         messageId: `bot_${payload.updateId}`,
         senderId: env.CHATINLOVE_BOT_USER_ID || env.CHATINLOVE_BOT_USERNAME,
@@ -908,19 +917,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       sentBotText = report.markdown;
       await sendBotMessage({ chatId, text: sentBotText });
     } else if (sentBotText) {
-      await sendBotMessage({ chatId, text: sentBotText });
-      if (wantsVoiceReply) {
-        const audioBuf = await synthesizeSpeechWav(sentBotText);
-        if (audioBuf) {
-          await sendBotMedia({
-            chatId,
-            buffer: audioBuf,
-            fileName: 'voice-reply.wav',
-            mimeType: 'audio/wav',
-            messageType: 'VOICE',
-          });
-        }
-      }
+      await sendTextOrVoiceReply({ chatId, text: sentBotText, preferVoice: wantsVoiceReply });
     }
     if (memoryAllowed && aiOut.memoryToSave) {
       await saveMemory({
