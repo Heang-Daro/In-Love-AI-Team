@@ -18,8 +18,14 @@ export interface AttachmentValidationResult {
   normalizedMime?: string;
 }
 
-export function isSupportedAttachmentMime(mimeType?: string | null, fileName?: string | null): AttachmentValidationResult {
+export function isSupportedAttachmentMime(
+  mimeType?: string | null,
+  fileName?: string | null,
+  messageType?: string | null,
+): AttachmentValidationResult {
   const rawMime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  const isVoiceType = (messageType || '').trim().toUpperCase() === 'VOICE';
+
   if (
     rawMime.startsWith('image/') ||
     rawMime.startsWith('audio/') ||
@@ -45,6 +51,12 @@ export function isSupportedAttachmentMime(mimeType?: string | null, fileName?: s
       flac: 'audio/flac',
     };
     return { valid: true, normalizedMime: audioMimeMap[ext] || 'audio/ogg' };
+  }
+  if (isVoiceType) {
+    return {
+      valid: true,
+      normalizedMime: rawMime === 'video/webm' ? 'audio/webm' : 'audio/webm',
+    };
   }
   if (ext === 'pdf') {
     return { valid: true, normalizedMime: 'application/pdf' };
@@ -86,6 +98,7 @@ export async function analyzeAttachment(params: {
   fileUrl: string;
   fileName?: string | null;
   mimeType?: string | null;
+  messageType?: string | null;
   fileSize?: number | null;
   userPrompt?: string | null;
   lang: SupportedLang;
@@ -102,11 +115,11 @@ export async function analyzeAttachment(params: {
       : '⚠️ This file is too large (over 15 MB). Please send a smaller file.';
   }
 
-  const mimeCheck = isSupportedAttachmentMime(params.mimeType, params.fileName);
+  const mimeCheck = isSupportedAttachmentMime(params.mimeType, params.fileName, params.messageType);
   if (!mimeCheck.valid || !mimeCheck.normalizedMime) {
     return params.lang === 'km'
-      ? '📄 ខ្ញុំអាចវិភាគរូបភាព (PNG/JPG/WEBP), PDF, និងឯកសារអក្សរ (TXT/MD/CSV/JSON) បាន។'
-      : '📄 I currently support analyzing images (PNG/JPG/WEBP), PDFs, and text files (TXT/MD/CSV/JSON).';
+      ? '📄 ខ្ញុំអាចវិភាគរូបភាព (PNG/JPG/WEBP), សារសំឡេង (Voice), PDF, និងឯកសារអក្សរ (TXT/MD/CSV/JSON) បាន។'
+      : '📄 I currently support analyzing images (PNG/JPG/WEBP), voice notes, PDFs, and text files (TXT/MD/CSV/JSON).';
   }
 
   if (!env.GEMINI_API_KEY) {
@@ -135,9 +148,7 @@ export async function analyzeAttachment(params: {
 
     const isAudio = mime.startsWith('audio/');
     const instruction = isAudio
-      ? params.lang === 'km'
-        ? 'ស្តាប់សារសំឡេងនេះ ហើយឆ្លើយតបដោយធម្មជាតិ ខ្លីច្បាស់ និងមានប្រយោជន៍ជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។'
-        : 'Listen to this voice message and respond naturally, concisely, and helpfully in the same language (English or Khmer).'
+      ? 'Listen carefully to this voice message. Detect the language the user is speaking (such as Khmer or English) and reply naturally, concisely, and helpfully in THAT SAME LANGUAGE. Never mix unrelated scripts (no Thai/Lao/Vietnamese in Khmer replies).'
       : params.lang === 'km'
         ? 'វិភាគឯកសារឬរូបភាពនេះ ហើយឆ្លើយតបជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។ សង្ខេបចំណុចសំខាន់ៗឱ្យច្បាស់លាស់។'
         : 'Analyze this attachment and respond clearly in English with key takeaways and helpful insights.';

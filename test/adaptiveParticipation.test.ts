@@ -385,6 +385,8 @@ test('integration: processIncomingWebhook handles natural-language flows and sup
 test('supports audio/voice MIME types and detects voice conversation triggers', () => {
   assert.equal(isSupportedAttachmentMime('audio/ogg; codecs=opus', 'voice.ogg').valid, true);
   assert.equal(isSupportedAttachmentMime('application/octet-stream', 'note.m4a').valid, true);
+  assert.equal(isSupportedAttachmentMime('video/webm', 'voice_recording', 'VOICE').valid, true);
+  assert.equal(isSupportedAttachmentMime('application/octet-stream', 'blob', 'VOICE').valid, true);
 
   assert.equal(
     isIncomingVoiceMessage({

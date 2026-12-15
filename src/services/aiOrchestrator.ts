@@ -772,13 +772,16 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
 
     // 2.5 Attachment & Voice Note analysis (FR-14: Images, Audio/Voice, PDFs, Text files)
     if (msg.fileUrl) {
+      const voiceLang =
+        !text && history.some((m) => detectLanguage(m.content) === 'km') ? 'km' : lang;
       const analysis = await analyzeAttachment({
         fileUrl: msg.fileUrl,
         fileName: msg.fileName,
         mimeType: msg.mimeType,
+        messageType: msg.messageType,
         fileSize: msg.fileSize,
         userPrompt: text,
-        lang,
+        lang: voiceLang,
       });
       await sendBotMessage({ chatId, text: analysis });
       if (wantsVoiceReply) {
