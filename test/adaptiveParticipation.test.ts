@@ -265,6 +265,7 @@ test('enforces Group Admin role on group AI settings and uses consistent bot ide
   assert.equal(personality.username, '@in_love_assistance_bot');
   const sysPrompt = buildSystemPrompt('km');
   assert.ok(sysPrompt.includes('In Love Assistance'));
+  assert.ok(sysPrompt.includes('@resume_builder_bot'));
   assert.ok(sysPrompt.includes('Heang Daro'));
   assert.ok(sysPrompt.includes('@heangdaro'));
   assert.ok(sysPrompt.includes('https://t.me/heangdaro'));
@@ -323,6 +324,7 @@ test('prevents interrupting human-to-human replies and detects natural-language 
   assert.equal(detectNaturalSkillHint('ជួយបង្កើត slide អំពី ផែនការទីផ្សារ').hint, 'CREATE_PRESENTATION');
   assert.equal(detectNaturalSkillHint('Create a task: Fix login redirect').hint, 'CREATE_TASK');
   assert.equal(detectNaturalSkillHint('Can you summarize our discussion?').hint, 'SUMMARIZE');
+  assert.equal(detectNaturalSkillHint('Create a resume for software engineer').hint, null);
 });
 
 test('integration: processIncomingWebhook handles natural-language flows and suppresses interruptions', async () => {

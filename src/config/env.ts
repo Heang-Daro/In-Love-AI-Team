@@ -28,6 +28,7 @@ const envSchema = z.object({
   CREATOR_FACEBOOK: z.string().default('https://www.facebook.com/share/1DWhy7m6sN/'),
   CREATOR_GITHUB: z.string().default('https://github.com/Heang-Daro'),
   CREATOR_BIO: z.string().optional().default(''),
+  RESUME_BOT_USERNAME: z.string().default('resume_builder_bot'),
 });
 
 export const env = envSchema.parse(process.env);

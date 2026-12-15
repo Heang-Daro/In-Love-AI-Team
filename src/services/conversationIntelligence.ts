@@ -55,12 +55,15 @@ const QUESTION_PATTERN =
 const TRIVIAL_BANTER_PATTERN =
   /^(ok|okay|k|kk|haha|hehe|lol|lmao|yes|no|yep|nope|nice|cool|good|great|thanks|thank you|ty|gm|gn|bye|បាទ|ចាស|អូខេ|ហាហា|អរគុណ|ល្អ|សួស្តី|👍|❤️|😂|🙏|🔥|🎉)+[!.\s]*$/i;
 
+const RESUME_BOUNDARY_PATTERN =
+  /(?:\b(?:resume|cv|curriculum\s+vitae)\b|ប្រវត្តិរូបសង្ខេប|ប្រវត្តិរូប)/i;
+
 export function detectNaturalSkillHint(text: string): {
   hint: NaturalSkillHint;
   extractedTopicOrTitle: string | null;
 } {
   const clean = text.trim();
-  if (!clean || clean.startsWith('/')) {
+  if (!clean || clean.startsWith('/') || RESUME_BOUNDARY_PATTERN.test(clean)) {
     return { hint: null, extractedTopicOrTitle: null };
   }
 
