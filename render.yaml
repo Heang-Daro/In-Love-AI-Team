@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: inlove-ai-team
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: CHATINLOVE_API_BASE_URL
+        value: https://api.bot-3cc.workers.dev
+      - key: CHATINLOVE_BOT_TOKEN
+        sync: false
+      - key: CHATINLOVE_BOT_USER_ID
+        sync: false
+      - key: CHATINLOVE_BOT_USERNAME
+        value: inlove_ai
+      - key: CHATINLOVE_WEBHOOK_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
