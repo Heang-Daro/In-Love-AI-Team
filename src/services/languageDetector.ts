@@ -14,8 +14,10 @@ export function detectLanguage(text: string): SupportedLang {
 export function getLanguageInstruction(lang: SupportedLang): string {
   if (lang === 'km') {
     return (
-      'STRICT LANGUAGE RULE: Write your response ONLY in Khmer (ភាសាខ្មែរ). ' +
-      'Common English technical terms (e.g., API, Backend, UI, PDF, Bug, Task) are allowed when natural. ' +
+      'STRICT LANGUAGE RULE: Write your response ONLY in standard, well-spelled, natural Khmer (ភាសាខ្មែរត្រឹមត្រូវតាមអក្ខរាវិរុទ្ធ). ' +
+      'Avoid broken or misspelled slang (e.g., never write "អូំ", "អីឱ្យ", or awkward mixes like "វិញណា friend!"). ' +
+      'Only keep necessary English technical terms or @usernames (e.g., API, UI, PDF, @resume_builder_bot). ' +
+      'Do not repeat the user\'s name multiple times in one message. ' +
       'NEVER output Thai, Lao, Vietnamese, or Chinese characters.'
     );
   }
