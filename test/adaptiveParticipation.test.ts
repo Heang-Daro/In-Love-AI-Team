@@ -10,6 +10,17 @@ import {
   saveMemory,
   setUserMemoryConsent,
 } from '../src/services/memoryEngine.js';
+import {
+  createPresentationJob,
+  generatePptxBuffer,
+  revisePresentationJob,
+} from '../src/services/presentationService.js';
+import {
+  createTask,
+  listTasks,
+  markTaskDone,
+  updateTaskMemberStatus,
+} from '../src/services/taskService.js';
 import { ChatInLoveWebhookPayload, ConversationSettings } from '../src/types/webhook.js';
 
 const baseSettings: ConversationSettings = {
@@ -131,4 +142,53 @@ test('tracks user memory consent toggle', async () => {
   assert.equal(await getUserMemoryConsent('user_consent_1'), true);
   await setUserMemoryConsent('user_consent_1', false);
   assert.equal(await getUserMemoryConsent('user_consent_1'), false);
+});
+
+test('proposes, accepts, declines, and completes group tasks', async () => {
+  const convId = 'group_tasks_1';
+  const task = await createTask({
+    conversationId: convId,
+    title: 'Prepare Sprint Demo',
+    createdBy: 'u_lead',
+    proposedMemberId: 'u_alice',
+    proposedMemberName: 'Alice',
+  });
+  assert.equal(task.status, 'PROPOSED');
+  assert.equal(task.members[0]?.status, 'PROPOSED');
+
+  const accepted = await updateTaskMemberStatus({
+    taskId: task.id,
+    userId: 'u_alice',
+    userName: 'Alice',
+    memberStatus: 'ACCEPTED',
+  });
+  assert.equal(accepted?.status, 'IN_PROGRESS');
+  assert.equal(accepted?.members[0]?.status, 'ACCEPTED');
+
+  const done = await markTaskDone(task.id, 'u_alice', 'Alice');
+  assert.equal(done?.status, 'DONE');
+  const listed = await listTasks(convId);
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]?.status, 'DONE');
+});
+
+test('creates presentation outline job, revises it, and generates valid PPTX buffer', async () => {
+  const job = await createPresentationJob({
+    conversationId: 'conv_slides_1',
+    userId: 'u_1',
+    topic: 'AI Roadmap 2026',
+    lang: 'en',
+  });
+  assert.equal(job.status, 'AWAITING_APPROVAL');
+  assert.ok(job.outline.slides.length >= 4);
+
+  const revised = await revisePresentationJob(job.id, 'Focus on mobile launch');
+  assert.ok(revised);
+  assert.equal(revised.status, 'AWAITING_APPROVAL');
+
+  const buffer = await generatePptxBuffer(revised.outline);
+  assert.ok(Buffer.isBuffer(buffer));
+  assert.ok(buffer.length > 5000);
+  // PPTX is a ZIP archive starting with 'PK'
+  assert.equal(buffer.subarray(0, 2).toString('utf8'), 'PK');
 });

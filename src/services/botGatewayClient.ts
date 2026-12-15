@@ -53,3 +53,27 @@ export async function sendBotMessage(params: {
     }),
   });
 }
+
+export async function sendBotMedia(params: {
+  chatId: string;
+  buffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  caption?: string;
+  messageType?: 'IMAGE' | 'FILE';
+  buttons?: InlineButton[][];
+}): Promise<unknown> {
+  const form = new FormData();
+  form.append('chatId', params.chatId);
+  form.append('file', new Blob([new Uint8Array(params.buffer)], { type: params.mimeType }), params.fileName);
+  if (params.caption) form.append('caption', params.caption);
+  if (params.messageType) form.append('messageType', params.messageType);
+  if (params.buttons?.length) {
+    form.append('buttons', JSON.stringify(params.buttons));
+  }
+
+  return requestGateway('/api/bot-api/sendMedia', {
+    method: 'POST',
+    body: form,
+  });
+}

@@ -75,6 +75,44 @@ CREATE TABLE IF NOT EXISTS ai_memory (
 
 CREATE INDEX IF NOT EXISTS idx_ai_memory_scope
   ON ai_memory (scope_type, scope_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_tasks (
+  id BIGSERIAL PRIMARY KEY,
+  conversation_id VARCHAR(64) NOT NULL,
+  created_by VARCHAR(64) NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  description TEXT,
+  status VARCHAR(24) NOT NULL DEFAULT 'TODO',
+  priority VARCHAR(16) NOT NULL DEFAULT 'MEDIUM',
+  due_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_tasks_conv
+  ON ai_tasks (conversation_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_task_members (
+  id BIGSERIAL PRIMARY KEY,
+  task_id BIGINT NOT NULL REFERENCES ai_tasks(id) ON DELETE CASCADE,
+  user_id VARCHAR(64) NOT NULL,
+  assignee_name VARCHAR(120) NOT NULL,
+  assignment_status VARCHAR(24) NOT NULL DEFAULT 'PROPOSED',
+  assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_ai_task_member UNIQUE (task_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS ai_agent_jobs (
+  id BIGSERIAL PRIMARY KEY,
+  conversation_id VARCHAR(64) NOT NULL,
+  requested_by VARCHAR(64) NOT NULL,
+  job_type VARCHAR(32) NOT NULL,
+  status VARCHAR(24) NOT NULL DEFAULT 'AWAITING_APPROVAL',
+  input_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  result_data JSONB,
+  error_message TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  completed_at TIMESTAMPTZ
+);
 `;
 
 export async function ensureAiSchema(): Promise<void> {

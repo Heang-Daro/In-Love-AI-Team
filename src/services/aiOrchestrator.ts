@@ -1,7 +1,7 @@
 import { env } from '../config/env.js';
 import { AiDecisionType, ChatInLoveWebhookPayload, ContextMessage, ConversationSettings } from '../types/webhook.js';
 import { evaluateStage1Participation } from './adaptiveParticipation.js';
-import { sendBotMessage } from './botGatewayClient.js';
+import { sendBotMedia, sendBotMessage } from './botGatewayClient.js';
 import {
   appendContextMessage,
   claimIncomingEvent,
@@ -22,6 +22,21 @@ import {
   setUserMemoryConsent,
 } from './memoryEngine.js';
 import { buildSystemPrompt } from './personalityEngine.js';
+import {
+  createPresentationJob,
+  formatOutlineMessage,
+  generatePptxBuffer,
+  getPresentationJob,
+  revisePresentationJob,
+  updatePresentationJobStatus,
+} from './presentationService.js';
+import {
+  createTask,
+  formatTaskList,
+  listTasks,
+  markTaskDone,
+  updateTaskMemberStatus,
+} from './taskService.js';
 
 interface GeminiDecisionOutput {
   decision: AiDecisionType;
@@ -29,6 +44,8 @@ interface GeminiDecisionOutput {
   reason: string;
   response: string | null;
   memoryToSave?: string | null;
+  skillName?: 'CREATE_TASK' | 'CREATE_PRESENTATION' | null;
+  skillArgs?: { title?: string; topic?: string } | null;
 }
 
 const stripFences = (raw: string): string =>
@@ -96,7 +113,9 @@ Return STRICT JSON ONLY (no markdown fences):
   "intent": "short_snake_case_intent",
   "reason": "brief internal explanation",
   "response": "string or null (MUST be null when decision is STAY_SILENT)",
-  "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)"
+  "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)",
+  "skillName": "CREATE_TASK | CREATE_PRESENTATION | null (only when decision is USE_SKILL)",
+  "skillArgs": { "title": "task title if CREATE_TASK", "topic": "presentation topic if CREATE_PRESENTATION" }
 }`;
 
   const controller = new AbortController();
@@ -148,6 +167,8 @@ Return STRICT JSON ONLY (no markdown fences):
       reason: parsed.reason || 'Generated response',
       response: parsed.response ? String(parsed.response).trim() : null,
       memoryToSave: parsed.memoryToSave ? String(parsed.memoryToSave).trim() : null,
+      skillName: parsed.skillName || null,
+      skillArgs: parsed.skillArgs || null,
     };
   } finally {
     clearTimeout(timeout);
@@ -175,12 +196,14 @@ async function handleBuiltInCommand(
       lang === 'km'
         ? `សួស្តី! ខ្ញុំគឺ **In Love AI** (@${env.CHATINLOVE_BOT_USERNAME}) 🤖\n` +
           '• ក្នុងឆាតឯកជន អ្នកអាចសួរ ឬពិភាក្សាជាមួយខ្ញុំបានគ្រប់ពេល។\n' +
-          '• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក `@in_love_assistance_bot` ហៅខ្ញុំ (ដកខ្ញុំចេញពី Group ខ្ញុំនឹងឈប់ចូលរួម)។\n' +
-          '• Commands: `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`'
+          '• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក `@in_love_assistance_bot` ហៅខ្ញុំ។\n' +
+          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`\n' +
+          '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`'
         : `Hey there! I'm **In Love AI** (@${env.CHATINLOVE_BOT_USERNAME}) 🤖\n` +
           '• In private chat, talk to me anytime.\n' +
           '• In groups, I stay quiet during casual banter and jump in when mentioned (`@in_love_assistance_bot`), replied to, or when I can genuinely help.\n' +
-          '• Commands: `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`';
+          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`\n' +
+          '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`';
     await sendBotMessage({ chatId, text: msg });
     return true;
   }
@@ -271,6 +294,225 @@ async function handleBuiltInCommand(
     return true;
   }
 
+  if (lower === '/tasks') {
+    const tasks = await listTasks(settings.conversationId, 15);
+    await sendBotMessage({
+      chatId,
+      text: formatTaskList(tasks, lang),
+    });
+    return true;
+  }
+
+  if (lower.startsWith('/task add ')) {
+    const title = trimmed.slice(10).trim();
+    if (!title) return false;
+    const task = await createTask({
+      conversationId: settings.conversationId,
+      title,
+      createdBy: senderId,
+    });
+    await sendBotMessage({
+      chatId,
+      text: lang === 'km'
+        ? `📌 **សំណើការងារថ្មី:** ${task.title}\nតើអ្នកណាអាចទទួលធ្វើការងារនេះបាន?`
+        : `📌 **Proposed Task:** ${task.title}\nWho would like to take this on?`,
+      buttons: [
+        [
+          { text: lang === 'km' ? '✅ ទទួលធ្វើ' : '✅ Accept', callbackData: `task:accept:${task.id}` },
+          { text: lang === 'km' ? '❌ បដិសេធ' : '❌ Decline', callbackData: `task:decline:${task.id}` },
+        ],
+      ],
+    });
+    return true;
+  }
+
+  if (lower === '/summary') {
+    const recent = await getRecentContextMessages(settings.conversationId, 25);
+    if (recent.length === 0) {
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? 'មិនទាន់មានប្រវត្តិសារគ្រប់គ្រាន់សម្រាប់សង្ខេបទេ។'
+          : 'Not enough recent messages to summarize yet.',
+      });
+      return true;
+    }
+    const transcript = recent.map((m) => `${m.senderName}: ${m.content}`).join('\n');
+    const summaryResult = await callGeminiOrchestrator({
+      lang,
+      isGroup: settings.conversationType === 'GROUP',
+      mustRespond: true,
+      history: recent,
+      memories: [],
+      memoryAllowed: false,
+      senderName: 'Team',
+      userText:
+        lang === 'km'
+          ? `សូមសង្ខេបការពិភាក្សាខាងក្រោមជាចំណុចសំខាន់ៗ និងជំហានបន្ទាប់:\n${transcript}`
+          : `Summarize the key points, decisions, and next steps from this conversation:\n${transcript}`,
+    });
+    await sendBotMessage({
+      chatId,
+      text: summaryResult.response || (lang === 'km' ? 'សង្ខេបការសន្ទនារួចរាល់។' : 'Summary complete.'),
+    });
+    return true;
+  }
+
+  if (lower.startsWith('/slides')) {
+    const topic = trimmed.slice(7).trim();
+    if (!topic) {
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? 'សូមបញ្ចូលប្រធានបទ! ឧទាហរណ៍៖ `/slides ផែនការទីផ្សារ Q3`'
+          : 'Please provide a topic! Example: `/slides AI Product Strategy 2026`',
+      });
+      return true;
+    }
+    const job = await createPresentationJob({
+      conversationId: settings.conversationId,
+      userId: senderId,
+      topic,
+      lang,
+    });
+    await sendBotMessage({
+      chatId,
+      text: formatOutlineMessage(job),
+      buttons: [
+        [
+          { text: '✅ Generate .pptx', callbackData: `slides:approve:${job.id}` },
+          { text: '✏️ Revise Outline', callbackData: `slides:revise:${job.id}` },
+        ],
+      ],
+    });
+    return true;
+  }
+
+  return false;
+}
+
+async function handleInlineCallback(
+  callbackData: string,
+  senderId: string,
+  senderName: string,
+  lang: SupportedLang,
+  chatId: string,
+): Promise<boolean> {
+  if (callbackData.startsWith('task:accept:')) {
+    const taskId = callbackData.slice('task:accept:'.length).trim();
+    const updated = await updateTaskMemberStatus({
+      taskId,
+      userId: senderId,
+      userName: senderName,
+      memberStatus: 'ACCEPTED',
+    });
+    if (!updated) return false;
+    await sendBotMessage({
+      chatId,
+      text: lang === 'km'
+        ? `✅ **${senderName}** បានទទួលធ្វើការងារ៖ **${updated.title}**`
+        : `✅ **${senderName}** accepted task: **${updated.title}**`,
+      buttons: [[{ text: lang === 'km' ? '🏁 បញ្ចប់រួចរាល់' : '🏁 Mark Done', callbackData: `task:done:${updated.id}` }]],
+    });
+    return true;
+  }
+
+  if (callbackData.startsWith('task:decline:')) {
+    const taskId = callbackData.slice('task:decline:'.length).trim();
+    const updated = await updateTaskMemberStatus({
+      taskId,
+      userId: senderId,
+      userName: senderName,
+      memberStatus: 'DECLINED',
+    });
+    if (!updated) return false;
+    await sendBotMessage({
+      chatId,
+      text: lang === 'km'
+        ? `⚪ **${senderName}** បានបដិសេធការងារ៖ **${updated.title}**`
+        : `⚪ **${senderName}** declined task: **${updated.title}**`,
+    });
+    return true;
+  }
+
+  if (callbackData.startsWith('task:done:')) {
+    const taskId = callbackData.slice('task:done:'.length).trim();
+    const updated = await markTaskDone(taskId, senderId, senderName);
+    if (!updated) return false;
+    await sendBotMessage({
+      chatId,
+      text: lang === 'km'
+        ? `🎉 ការងារ **${updated.title}** ត្រូវបានបញ្ចប់ដោយ **${senderName}**!`
+        : `🎉 Task **${updated.title}** marked DONE by **${senderName}**!`,
+    });
+    return true;
+  }
+
+  if (callbackData.startsWith('slides:approve:')) {
+    const jobId = callbackData.slice('slides:approve:'.length).trim();
+    const job = await getPresentationJob(jobId);
+    if (!job) {
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km' ? 'រកមិនឃើញគម្រោងស្លាយនេះទេ។' : 'Presentation outline job not found.',
+      });
+      return true;
+    }
+    if (job.status === 'RUNNING') {
+      return true;
+    }
+
+    await updatePresentationJobStatus(jobId, 'RUNNING');
+    try {
+      const buffer = await generatePptxBuffer(job.outline);
+      const safeName =
+        job.outline.title
+          .replace(/[^\w\s-]/g, '')
+          .trim()
+          .replace(/\s+/g, '_')
+          .slice(0, 48) || 'presentation';
+      await sendBotMedia({
+        chatId,
+        buffer,
+        fileName: `${safeName}.pptx`,
+        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        messageType: 'FILE',
+        caption:
+          job.outline.lang === 'km'
+            ? `📊 ឯកសារ PowerPoint សម្រាប់ "${job.outline.title}" រួចរាល់ហើយ!`
+            : `📊 Your PowerPoint presentation "${job.outline.title}" is ready!`,
+      });
+      await updatePresentationJobStatus(jobId, 'COMPLETED');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await updatePresentationJobStatus(jobId, 'FAILED', message);
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? `❌ មានបញ្ហាក្នុងការបង្កើត .pptx: ${message}`
+          : `❌ Failed to generate .pptx: ${message}`,
+      });
+    }
+    return true;
+  }
+
+  if (callbackData.startsWith('slides:revise:')) {
+    const jobId = callbackData.slice('slides:revise:'.length).trim();
+    const revised = await revisePresentationJob(jobId);
+    if (!revised) return false;
+    await sendBotMessage({
+      chatId,
+      text: formatOutlineMessage(revised),
+      buttons: [
+        [
+          { text: '✅ Generate .pptx', callbackData: `slides:approve:${revised.id}` },
+          { text: '✏️ Revise Outline', callbackData: `slides:revise:${revised.id}` },
+        ],
+      ],
+    });
+    return true;
+  }
+
   return false;
 }
 
@@ -306,7 +548,23 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
 
     const lang = detectLanguage(text);
 
-    // Built-in slash commands (/start, /help, /ai mode ..., /remember, /memories, /forget, /memory)
+    // 1.5 Inline button callbacks (Tasks & Slides)
+    if (
+      msg.callbackData &&
+      (await handleInlineCallback(
+        msg.callbackData,
+        senderId,
+        msg.sender.name || 'Member',
+        lang,
+        chatId,
+      ))
+    ) {
+      await updateConversationSettings(conversationId, { lastBotReplyAt: new Date() });
+      await markEventStatus(payload.updateId, 'PROCESSED');
+      return;
+    }
+
+    // Built-in slash commands (/start, /help, /tasks, /task add, /summary, /slides, /ai mode ..., /remember, /memories, /forget, /memory)
     if (text.startsWith('/') && (await handleBuiltInCommand(text, settings, senderId, msg.messageId, lang, chatId))) {
       await updateConversationSettings(conversationId, { lastBotReplyAt: new Date() });
       await markEventStatus(payload.updateId, 'PROCESSED');
@@ -372,8 +630,45 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       return;
     }
 
-    // 4. Send reply via ChatInLove Bot Gateway & record bot turn in context
-    await sendBotMessage({ chatId, text: aiOut.response });
+    // 4. Execute skill if requested, or send reply via ChatInLove Bot Gateway
+    if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'CREATE_PRESENTATION' && aiOut.skillArgs?.topic) {
+      const job = await createPresentationJob({
+        conversationId,
+        userId: senderId,
+        topic: aiOut.skillArgs.topic,
+        lang,
+      });
+      await sendBotMessage({
+        chatId,
+        text: formatOutlineMessage(job),
+        buttons: [
+          [
+            { text: '✅ Generate .pptx', callbackData: `slides:approve:${job.id}` },
+            { text: '✏️ Revise Outline', callbackData: `slides:revise:${job.id}` },
+          ],
+        ],
+      });
+    } else if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'CREATE_TASK' && aiOut.skillArgs?.title) {
+      const task = await createTask({
+        conversationId,
+        title: aiOut.skillArgs.title,
+        createdBy: senderId,
+      });
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? `📌 **សំណើការងារថ្មី:** ${task.title}\nតើអ្នកណាអាចទទួលធ្វើការងារនេះបាន?`
+          : `📌 **Proposed Task:** ${task.title}\nWho would like to take this on?`,
+        buttons: [
+          [
+            { text: lang === 'km' ? '✅ ទទួលធ្វើ' : '✅ Accept', callbackData: `task:accept:${task.id}` },
+            { text: lang === 'km' ? '❌ បដិសេធ' : '❌ Decline', callbackData: `task:decline:${task.id}` },
+          ],
+        ],
+      });
+    } else {
+      await sendBotMessage({ chatId, text: aiOut.response });
+    }
     if (memoryAllowed && aiOut.memoryToSave) {
       await saveMemory({
         ...scope,
