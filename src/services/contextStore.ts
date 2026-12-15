@@ -19,11 +19,13 @@ export async function claimIncomingEvent(
   const res = await pool.query(
     `INSERT INTO ai_message_events (external_event_id, conversation_id, sender_id, status)
      VALUES ($1, $2, $3, 'PROCESSING')
-     ON CONFLICT (external_event_id) DO NOTHING
+     ON CONFLICT (external_event_id) DO UPDATE
+       SET status = 'PROCESSING'
+       WHERE ai_message_events.status = 'FAILED'
      RETURNING external_event_id`,
     [eventId, conversationId, senderId],
   );
-  return res.rowCount === 1;
+  return (res.rowCount ?? 0) > 0;
 }
 
 export async function markEventStatus(eventId: string, status: 'PROCESSED' | 'SILENT' | 'FAILED'): Promise<void> {

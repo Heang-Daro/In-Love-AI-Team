@@ -177,10 +177,29 @@ Return STRICT JSON ONLY (no markdown fences):
   }
 }
 
+export function isGroupSettingsAdmin(params: {
+  conversationType: 'PRIVATE' | 'GROUP';
+  senderId: string;
+  senderRole?: string | null;
+}): boolean {
+  if (params.conversationType === 'PRIVATE') {
+    return true;
+  }
+  const normalizedRole = (params.senderRole || '').trim().toUpperCase();
+  if (normalizedRole === 'ADMIN' || normalizedRole === 'OWNER') {
+    return true;
+  }
+  const allowList = env.GROUP_ADMIN_USER_IDS.split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+  return allowList.includes(params.senderId);
+}
+
 async function handleBuiltInCommand(
   text: string,
   settings: ConversationSettings,
   senderId: string,
+  senderRole: string | null | undefined,
   messageId: string,
   lang: SupportedLang,
   chatId: string,
@@ -194,16 +213,17 @@ async function handleBuiltInCommand(
   });
 
   if (lower === '/start' || lower === '/help') {
+    const botHandle = `@${env.CHATINLOVE_BOT_USERNAME.replace(/^@/, '')}`;
     const msg =
       lang === 'km'
-        ? `សួស្តី! ខ្ញុំគឺ **In Love AI** (@${env.CHATINLOVE_BOT_USERNAME}) 🤖\n` +
+        ? `សួស្តី! ខ្ញុំគឺ **In Love AI** (${botHandle}) 🤖\n` +
           '• ក្នុងឆាតឯកជន អ្នកអាចសួរ ឬពិភាក្សាជាមួយខ្ញុំបានគ្រប់ពេល។\n' +
-          '• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក `@in_love_assistance_bot` ហៅខ្ញុំ។\n' +
+          `• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក \`${botHandle}\` ហៅខ្ញុំ។\n` +
           '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`\n' +
           '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`'
-        : `Hey there! I'm **In Love AI** (@${env.CHATINLOVE_BOT_USERNAME}) 🤖\n` +
+        : `Hey there! I'm **In Love AI** (${botHandle}) 🤖\n` +
           '• In private chat, talk to me anytime.\n' +
-          '• In groups, I stay quiet during casual banter and jump in when mentioned (`@in_love_assistance_bot`), replied to, or when I can genuinely help.\n' +
+          `• In groups, I stay quiet during casual banter and jump in when mentioned (\`${botHandle}\`), replied to, or when I can genuinely help.\n` +
           '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`\n' +
           '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`';
     await sendBotMessage({ chatId, text: msg });
@@ -275,17 +295,36 @@ async function handleBuiltInCommand(
   }
 
   if (lower === '/ai mode mentions' || lower === '/ai mentions') {
+    if (!isGroupSettingsAdmin({ conversationType: settings.conversationType, senderId, senderRole })) {
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? '🔒 មានតែ Group Admin ប៉ុណ្ណោះដែលអាចប្តូរការកំណត់ AI Mode ក្នុង Group នេះបាន។'
+          : '🔒 Only a Group Admin can change AI Mode settings in this group.',
+      });
+      return true;
+    }
+    const botHandle = `@${env.CHATINLOVE_BOT_USERNAME.replace(/^@/, '')}`;
     await updateConversationSettings(settings.conversationId, { adaptiveMode: false });
     await sendBotMessage({
       chatId,
       text: lang === 'km'
-        ? '✅ បានប្តូរទៅ **Mentions Only** — ខ្ញុំនឹងឆ្លើយតបតែពេលអ្នក `@inlove_ai` ឬ Reply មកខ្ញុំប៉ុណ្ណោះ។'
-        : '✅ Switched to **Mentions Only** — I will only reply when mentioned or replied to.',
+        ? `✅ បានប្តូរទៅ **Mentions Only** — ខ្ញុំនឹងឆ្លើយតបតែពេលអ្នក \`${botHandle}\` ឬ Reply មកខ្ញុំប៉ុណ្ណោះ។`
+        : `✅ Switched to **Mentions Only** — I will only reply when mentioned (\`${botHandle}\`) or replied to.`,
     });
     return true;
   }
 
   if (lower === '/ai mode adaptive' || lower === '/ai adaptive') {
+    if (!isGroupSettingsAdmin({ conversationType: settings.conversationType, senderId, senderRole })) {
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? '🔒 មានតែ Group Admin ប៉ុណ្ណោះដែលអាចប្តូរការកំណត់ AI Mode ក្នុង Group នេះបាន។'
+          : '🔒 Only a Group Admin can change AI Mode settings in this group.',
+      });
+      return true;
+    }
     await updateConversationSettings(settings.conversationId, { adaptiveMode: true });
     await sendBotMessage({
       chatId,
@@ -583,7 +622,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
     }
 
     // Built-in slash commands (/start, /help, /tasks, /task add, /summary, /slides, /ai mode ..., /remember, /memories, /forget, /memory)
-    if (text.startsWith('/') && (await handleBuiltInCommand(text, settings, senderId, msg.messageId, lang, chatId))) {
+    if (text.startsWith('/') && (await handleBuiltInCommand(text, settings, senderId, msg.sender.role, msg.messageId, lang, chatId))) {
       await updateConversationSettings(conversationId, { lastBotReplyAt: new Date() });
       await markEventStatus(payload.updateId, 'PROCESSED');
       return;
@@ -734,7 +773,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
     }
     await appendContextMessage(conversationId, {
       messageId: `bot_${payload.updateId}`,
-      senderId: env.CHATINLOVE_BOT_USER_ID || 'inlove_ai',
+      senderId: env.CHATINLOVE_BOT_USER_ID || env.CHATINLOVE_BOT_USERNAME,
       senderName: 'In Love AI',
       isBot: true,
       content: aiOut.response,
@@ -754,5 +793,6 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
   } catch (err) {
     console.error(`[Orchestrator] Failed event=${payload.updateId}:`, err);
     await markEventStatus(payload.updateId, 'FAILED').catch(() => {});
+    throw err;
   }
 }

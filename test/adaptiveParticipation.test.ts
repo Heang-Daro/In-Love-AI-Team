@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { evaluateStage1Participation } from '../src/services/adaptiveParticipation.js';
+import { isGroupSettingsAdmin } from '../src/services/aiOrchestrator.js';
 import { detectLanguage } from '../src/services/languageDetector.js';
 import {
   deleteScopedMemory,
@@ -14,6 +15,7 @@ import {
   isSafeAttachmentUrl,
   isSupportedAttachmentMime,
 } from '../src/services/attachmentService.js';
+import { getDefaultPersonality } from '../src/services/personalityEngine.js';
 import {
   createPresentationJob,
   generatePptxBuffer,
@@ -218,4 +220,26 @@ test('generates structured technical research report in Khmer and English', asyn
   const kmReport = await runTechnicalResearch('Cloudflare Workers', 'km');
   assert.equal(kmReport.lang, 'km');
   assert.ok(kmReport.markdown.includes('Cloudflare Workers'));
+});
+
+test('enforces Group Admin role on group AI settings and uses consistent bot identity', () => {
+  assert.equal(
+    isGroupSettingsAdmin({ conversationType: 'GROUP', senderId: 'u_member', senderRole: 'MEMBER' }),
+    false,
+  );
+  assert.equal(
+    isGroupSettingsAdmin({ conversationType: 'GROUP', senderId: 'u_member', senderRole: null }),
+    false,
+  );
+  assert.equal(
+    isGroupSettingsAdmin({ conversationType: 'GROUP', senderId: 'u_admin', senderRole: 'ADMIN' }),
+    true,
+  );
+  assert.equal(
+    isGroupSettingsAdmin({ conversationType: 'PRIVATE', senderId: 'u_member', senderRole: null }),
+    true,
+  );
+
+  const personality = getDefaultPersonality();
+  assert.equal(personality.username, '@in_love_assistance_bot');
 });

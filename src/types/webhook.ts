@@ -9,6 +9,7 @@ export interface ChatInLoveWebhookPayload {
       id: string;
       name: string;
       plan?: string;
+      role?: string | null;
       isBot?: boolean;
     };
     text?: string | null;

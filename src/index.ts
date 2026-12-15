@@ -3,6 +3,7 @@ import { env } from './config/env.js';
 import { ensureAiSchema } from './db/database.js';
 import { webhookRouter } from './routes/webhookRoutes.js';
 import { getBotMe } from './services/botGatewayClient.js';
+import { startWebhookWorker } from './services/webhookQueue.js';
 
 const app = express();
 
@@ -28,7 +29,12 @@ app.get('/health', (_req, res) => {
 app.use('/api/v1/webhooks', webhookRouter);
 
 async function bootstrap(): Promise<void> {
+  if (env.NODE_ENV === 'production' && !env.CHATINLOVE_WEBHOOK_SECRET) {
+    throw new Error('CHATINLOVE_WEBHOOK_SECRET is required when NODE_ENV=production');
+  }
+
   await ensureAiSchema();
+  startWebhookWorker();
 
   app.listen(env.PORT, () => {
     console.log(`[inlove-ai-team] Listening on port ${env.PORT}`);

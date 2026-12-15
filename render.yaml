@@ -12,13 +12,13 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CHATINLOVE_API_BASE_URL
-        value: https://api.bot-3cc.workers.dev
+        value: https://api.in-love.workers.dev
       - key: CHATINLOVE_BOT_TOKEN
         sync: false
       - key: CHATINLOVE_BOT_USER_ID
         sync: false
       - key: CHATINLOVE_BOT_USERNAME
-        value: inlove_ai
+        value: in_love_assistance_bot
       - key: CHATINLOVE_WEBHOOK_SECRET
         sync: false
       - key: GEMINI_API_KEY

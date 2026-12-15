@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Router, Request, Response } from 'express';
 import { env } from '../config/env.js';
-import { processIncomingWebhook } from '../services/aiOrchestrator.js';
+import { enqueueWebhookJob } from '../services/webhookQueue.js';
 import { ChatInLoveWebhookPayload } from '../types/webhook.js';
 
 export const webhookRouter = Router();
@@ -14,14 +14,15 @@ function safeEqual(a: string, b: string): boolean {
 
 function isAuthorized(req: Request): boolean {
   if (!env.CHATINLOVE_WEBHOOK_SECRET) {
-    return true;
+    // Never allow unauthenticated webhooks in production
+    return env.NODE_ENV !== 'production';
   }
   const provided =
     req.get('X-Bot-Webhook-Secret') || req.get('X-Webhook-Secret') || '';
   return Boolean(provided) && safeEqual(provided, env.CHATINLOVE_WEBHOOK_SECRET);
 }
 
-webhookRouter.post('/inlove', (req: Request, res: Response) => {
+webhookRouter.post('/inlove', async (req: Request, res: Response) => {
   if (!isAuthorized(req)) {
     res.status(401).json({ ok: false, error: 'Unauthorized webhook' });
     return;
@@ -33,10 +34,12 @@ webhookRouter.post('/inlove', (req: Request, res: Response) => {
     return;
   }
 
-  // Acknowledge immediately (<5s ChatInLove webhook SLA)
-  res.status(200).json({ ok: true, updateId: body.updateId });
-
-  setImmediate(() => {
-    void processIncomingWebhook(body as ChatInLoveWebhookPayload);
-  });
+  try {
+    // Persist job in PostgreSQL BEFORE acknowledging HTTP 200 (<5s SLA)
+    await enqueueWebhookJob(body as ChatInLoveWebhookPayload);
+    res.status(200).json({ ok: true, updateId: body.updateId });
+  } catch (err) {
+    console.error('[Webhook] Failed to enqueue webhook job:', err);
+    res.status(503).json({ ok: false, error: 'Temporary queue failure' });
+  }
 });

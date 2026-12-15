@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { SupportedLang, getLanguageInstruction } from './languageDetector.js';
 
 export interface PersonalityConfig {
@@ -7,14 +8,16 @@ export interface PersonalityConfig {
   traits: string[];
 }
 
-export const DEFAULT_PERSONALITY: PersonalityConfig = {
-  name: 'In Love AI',
-  username: '@inlove_ai',
-  role: 'AI Team Member in ChatInLove',
-  traits: ['friendly', 'intelligent', 'helpful', 'playful when appropriate', 'respectful'],
-};
+export function getDefaultPersonality(): PersonalityConfig {
+  return {
+    name: 'In Love AI',
+    username: `@${env.CHATINLOVE_BOT_USERNAME.replace(/^@/, '')}`,
+    role: 'AI Team Member in ChatInLove',
+    traits: ['friendly', 'intelligent', 'helpful', 'playful when appropriate', 'respectful'],
+  };
+}
 
-export function buildSystemPrompt(lang: SupportedLang, personality: PersonalityConfig = DEFAULT_PERSONALITY): string {
+export function buildSystemPrompt(lang: SupportedLang, personality: PersonalityConfig = getDefaultPersonality()): string {
   return `You are ${personality.name} (${personality.username}), an ${personality.role}.
 Your personality: ${personality.traits.join(', ')}.
 

@@ -38,7 +38,7 @@ function buildFallbackOutline(topic: string, lang: SupportedLang): PresentationO
   if (lang === 'km') {
     return {
       title: cleanTopic,
-      subtitle: 'រៀបចំដោយ @in_love_assistance_bot',
+      subtitle: `រៀបចំដោយ @${env.CHATINLOVE_BOT_USERNAME.replace(/^@/, '')}`,
       lang,
       slides: [
         {
@@ -94,7 +94,7 @@ function buildFallbackOutline(topic: string, lang: SupportedLang): PresentationO
 
   return {
     title: cleanTopic,
-    subtitle: 'Prepared by @in_love_assistance_bot',
+    subtitle: `Prepared by @${env.CHATINLOVE_BOT_USERNAME.replace(/^@/, '')}`,
     lang,
     slides: [
       {
@@ -370,7 +370,7 @@ export async function generatePptxBuffer(outline: PresentationOutline): Promise<
   const PptxCtor = ((PptxGenJS as unknown as { default?: unknown }).default || PptxGenJS) as new () => any;
   const pptx = new PptxCtor();
   pptx.layout = 'LAYOUT_WIDE';
-  pptx.author = 'In Love AI Team (@in_love_assistance_bot)';
+  pptx.author = `In Love AI Team (@${env.CHATINLOVE_BOT_USERNAME.replace(/^@/, '')})`;
   pptx.title = outline.title;
   pptx.subject = outline.subtitle || outline.title;
 
