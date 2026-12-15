@@ -25,10 +25,10 @@ export function sanitizeThaiScript(text: string): string {
 export function getLanguageInstruction(lang: SupportedLang): string {
   if (lang === 'km') {
     return (
-      'STRICT LANGUAGE RULE: Write your response ONLY in standard, well-spelled, natural Khmer (ភាសាខ្មែរត្រឹមត្រូវតាមអក្ខរាវិរុទ្ធ). ' +
-      'Avoid broken or misspelled slang (e.g., never write "អូំ", "អីឱ្យ", or awkward mixes like "វិញណា friend!"). ' +
-      'Only keep necessary English technical terms or @usernames (e.g., API, UI, PDF, @resume_builder_bot). ' +
-      'Do not repeat the user\'s name multiple times in one message. ' +
+      'STRICT LANGUAGE RULE: Write your response in natural, well-spelled Khmer (ភាសាខ្មែរត្រឹមត្រូវតាមអក្ខរាវិរុទ្ធ). ' +
+      'Avoid broken Khmer typos (e.g., never write "អូំ" or "អីឱ្យ"). ' +
+      'Friendly casual English words (like "friend", "ok", "team") or technical terms/@usernames are fine when natural, ' +
+      'and do not repeat the user\'s name multiple times in one message. ' +
       'NEVER output Thai, Lao, Vietnamese, or Chinese characters.'
     );
   }
