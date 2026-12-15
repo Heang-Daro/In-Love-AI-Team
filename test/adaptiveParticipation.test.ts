@@ -129,6 +129,7 @@ test('sends unmentioned group question to Stage 2 AI evaluation after cooldown',
 test('detects Khmer vs English cleanly', () => {
   assert.equal(detectLanguage('សួស្តី In Love AI'), 'km');
   assert.equal(detectLanguage('Can you help us organize tasks?'), 'en');
+  assert.equal(detectLanguage(''), 'km');
 });
 
 test('isolates private USER memory from GROUP CONVERSATION memory', async () => {

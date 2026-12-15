@@ -1,10 +1,14 @@
 export type SupportedLang = 'km' | 'en';
 
 export function detectLanguage(text: string): SupportedLang {
-  if (/[\u1780-\u17FF]/.test(text || '')) {
+  const input = text || '';
+  if (/[\u1780-\u17FF]/.test(input)) {
     return 'km';
   }
-  return 'en';
+  if (/[A-Za-z]/.test(input)) {
+    return 'en';
+  }
+  return 'km';
 }
 
 export function getLanguageInstruction(lang: SupportedLang): string {
