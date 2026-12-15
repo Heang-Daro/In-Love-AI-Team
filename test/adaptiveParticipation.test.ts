@@ -256,6 +256,9 @@ test('enforces Group Admin role on group AI settings and uses consistent bot ide
   assert.equal(personality.username, '@in_love_assistance_bot');
   const sysPrompt = buildSystemPrompt('km');
   assert.ok(sysPrompt.includes('Heang Daro'));
+  assert.ok(sysPrompt.includes('@heangdaro'));
+  assert.ok(sysPrompt.includes('https://t.me/heangdaro'));
+  assert.ok(sysPrompt.includes('https://www.facebook.com/share/1DWhy7m6sN/'));
   assert.ok(sysPrompt.includes('https://github.com/Heang-Daro'));
 });
 

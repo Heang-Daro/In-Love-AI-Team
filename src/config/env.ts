@@ -21,6 +21,9 @@ const envSchema = z.object({
   APP_NAME: z.string().default('In Love (ChatInLove)'),
   CREATOR_NAME: z.string().default('Heang Daro'),
   CREATOR_ROLE: z.string().default('Founder & Lead Developer of In Love'),
+  CREATOR_INLOVE: z.string().default('Heang Daro (@heangdaro)'),
+  CREATOR_TELEGRAM: z.string().default('https://t.me/heangdaro (@heangdaro)'),
+  CREATOR_FACEBOOK: z.string().default('https://www.facebook.com/share/1DWhy7m6sN/'),
   CREATOR_GITHUB: z.string().default('https://github.com/Heang-Daro'),
   CREATOR_BIO: z.string().optional().default(''),
 });
