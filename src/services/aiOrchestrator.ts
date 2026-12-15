@@ -13,7 +13,7 @@ import {
   markEventStatus,
   updateConversationSettings,
 } from './contextStore.js';
-import { detectLanguage, SupportedLang } from './languageDetector.js';
+import { containsThaiScript, detectLanguage, sanitizeThaiScript, SupportedLang } from './languageDetector.js';
 import {
   deleteScopedMemory,
   getUserMemoryConsent,
@@ -77,11 +77,13 @@ async function sendTextOrVoiceReply(params: {
   voiceId?: string;
   gender?: VoiceGender;
 }): Promise<void> {
+  const safeText = containsThaiScript(params.text) ? sanitizeThaiScript(params.text) : params.text;
+  if (!safeText) return;
   if (params.preferVoice) {
-    const audio = await synthesizeSpeechAudio(params.text, {
+    const audio = await synthesizeSpeechAudio(safeText, {
       gender: params.gender,
       voice: params.voiceId,
-      lang: detectLanguage(params.text),
+      lang: detectLanguage(safeText),
     });
     if (audio) {
       await sendBotMedia({
@@ -94,7 +96,7 @@ async function sendTextOrVoiceReply(params: {
       return;
     }
   }
-  await sendBotMessage({ chatId: params.chatId, text: params.text });
+  await sendBotMessage({ chatId: params.chatId, text: safeText });
 }
 
 async function callGeminiOrchestrator(params: {
@@ -268,11 +270,17 @@ Return STRICT JSON ONLY (no markdown fences):
           };
         }
 
+        const rawResponseText = parsed.response ? String(parsed.response).trim() : null;
+        const cleanResponseText =
+          rawResponseText && containsThaiScript(rawResponseText)
+            ? sanitizeThaiScript(rawResponseText) || null
+            : rawResponseText;
+
         return {
           decision: decision === 'STAY_SILENT' ? 'RESPOND' : decision,
           intent: parsed.intent || 'CONVERSATION',
           reason: parsed.reason || 'Generated response',
-          response: parsed.response ? String(parsed.response).trim() : null,
+          response: cleanResponseText,
           replyFormat: parsed.replyFormat === 'VOICE' ? 'VOICE' : 'TEXT',
           memoryToSave: parsed.memoryToSave ? String(parsed.memoryToSave).trim() : null,
           skillName: parsed.skillName || null,

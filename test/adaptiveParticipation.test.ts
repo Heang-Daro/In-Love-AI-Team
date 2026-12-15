@@ -7,7 +7,7 @@ import {
   analyzeConversationContext,
   detectNaturalSkillHint,
 } from '../src/services/conversationIntelligence.js';
-import { detectLanguage } from '../src/services/languageDetector.js';
+import { containsThaiScript, detectLanguage, sanitizeThaiScript } from '../src/services/languageDetector.js';
 import {
   deleteScopedMemory,
   getUserMemoryConsent,
@@ -134,6 +134,9 @@ test('detects Khmer vs English cleanly', () => {
   assert.equal(detectLanguage('សួស្តី In Love AI'), 'km');
   assert.equal(detectLanguage('Can you help us organize tasks?'), 'en');
   assert.equal(detectLanguage(''), 'km');
+  assert.equal(containsThaiScript('សួស្តី'), false);
+  assert.equal(containsThaiScript('สวัสดี'), true);
+  assert.equal(sanitizeThaiScript('សួស្តី สวัสดี Daro'), 'សួស្តី Daro');
 });
 
 test('isolates private USER memory from GROUP CONVERSATION memory', async () => {

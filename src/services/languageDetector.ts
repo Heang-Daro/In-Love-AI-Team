@@ -11,6 +11,17 @@ export function detectLanguage(text: string): SupportedLang {
   return 'km';
 }
 
+export function containsThaiScript(text: string): boolean {
+  return /[\u0E00-\u0E7F]/.test(text || '');
+}
+
+export function sanitizeThaiScript(text: string): string {
+  return (text || '')
+    .replace(/[\u0E00-\u0E7F]+/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function getLanguageInstruction(lang: SupportedLang): string {
   if (lang === 'km') {
     return (
