@@ -11,9 +11,10 @@ export interface SynthesizedAudio {
 }
 
 const voiceGenderByScope = new Map<string, VoiceGender>();
+const alwaysVoiceByScope = new Map<string, boolean>();
 
 const VOICE_REQUEST_PATTERN =
-  /(?:reply\s+(?:with|in)\s+voice|send\s+(?:a\s+)?voice|speak\s+(?:to\s+me|with\s+voice)|voice\s+note|ឆ្លើយជា(?:សំឡេង|សម្លេង)|និយាយជា(?:សំឡេង|សម្លេង)|ផ្ញើ(?:សំឡេង|សម្លេង)|សារ(?:សំឡេង|សម្លេង)|(?:សំឡេង|សម្លេង)(?:ប្រុស|ស្រី)|(?:ស្តាប់|ស្ដាប់)(?:សំឡេង|សម្លេង)|និយាយ.*(?:ស្តាប់|ស្ដាប់)|voice\s*(?:ប្រុស|ស្រី)|male\s+voice|female\s+voice)/i;
+  /(?:reply\s+(?:with|in)\s+voice|send\s+(?:a\s+)?voice|speak\s+(?:to\s+me|with\s+voice)|read\s+(?:this\s+)?aloud|talk\s+to\s+me|voice\s+note|ឆ្លើយជា(?:សំឡេង|សម្លេង)|និយាយជា(?:សំឡេង|សម្លេង)|និយាយ(?:មក|ឱ្យស្ដាប់|ឱ្យស្តាប់|ស្តាប់|ស្ដាប់)|អាន(?:ឱ្យស្តាប់|ឱ្យស្ដាប់)|ផ្ញើ(?:សំឡេង|សម្លេង)|សារ(?:សំឡេង|សម្លេង)|(?:សំឡេង|សម្លេង)(?:ប្រុស|ស្រី)|(?:ស្តាប់|ស្ដាប់)(?:សំឡេង|សម្លេង)|ចង់ឮ(?:សំឡេង|សម្លេង)|voice\s*(?:ប្រុស|ស្រី)|male\s+voice|female\s+voice)/i;
 
 const MALE_VOICE_HINT = /(?:(?:សំឡេង|សម្លេង)\s*ប្រុស|voice\s*ប្រុស|^\s*ប្រុស\s*$|\b(?:male|man|boy)\b)/i;
 const FEMALE_VOICE_HINT = /(?:(?:សំឡេង|សម្លេង)\s*ស្រី|voice\s*ស្រី|^\s*ស្រី\s*$|\b(?:female|woman|girl)\b)/i;
@@ -24,6 +25,14 @@ export function setVoiceGender(scopeId: string, gender: VoiceGender): void {
 
 export function getVoiceGender(scopeId: string): VoiceGender {
   return voiceGenderByScope.get(scopeId) || env.GEMINI_TTS_DEFAULT_GENDER;
+}
+
+export function setAlwaysVoiceMode(scopeId: string, enabled: boolean): void {
+  alwaysVoiceByScope.set(scopeId, enabled);
+}
+
+export function isAlwaysVoiceMode(scopeId: string): boolean {
+  return alwaysVoiceByScope.get(scopeId) === true;
 }
 
 export function detectRequestedVoiceGender(text?: string | null): VoiceGender | null {

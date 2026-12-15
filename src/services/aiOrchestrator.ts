@@ -42,8 +42,10 @@ import {
 } from './taskService.js';
 import {
   detectRequestedVoiceGender,
+  isAlwaysVoiceMode,
   isIncomingVoiceMessage,
   resolveTtsVoice,
+  setAlwaysVoiceMode,
   setVoiceGender,
   shouldReplyWithVoice,
   synthesizeSpeechAudio,
@@ -55,6 +57,7 @@ interface GeminiDecisionOutput {
   intent: string;
   reason: string;
   response: string | null;
+  replyFormat?: 'TEXT' | 'VOICE';
   memoryToSave?: string | null;
   skillName?: 'CREATE_TASK' | 'CREATE_PRESENTATION' | 'RESEARCH' | null;
   skillArgs?: { title?: string; topic?: string } | null;
@@ -215,6 +218,7 @@ Return STRICT JSON ONLY (no markdown fences):
   "intent": "short_snake_case_intent",
   "reason": "brief internal explanation",
   "response": "string or null (MUST be null when decision is STAY_SILENT)",
+  "replyFormat": "TEXT | VOICE (choose VOICE whenever the user asks to hear your voice, wants a story/greeting spoken aloud, or a spoken reply feels warmer and more natural; otherwise TEXT)",
   "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)",
   "skillName": "CREATE_TASK | CREATE_PRESENTATION | RESEARCH | null (only when decision is USE_SKILL)",
   "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic if CREATE_PRESENTATION or RESEARCH" }
@@ -269,6 +273,7 @@ Return STRICT JSON ONLY (no markdown fences):
           intent: parsed.intent || 'CONVERSATION',
           reason: parsed.reason || 'Generated response',
           response: parsed.response ? String(parsed.response).trim() : null,
+          replyFormat: parsed.replyFormat === 'VOICE' ? 'VOICE' : 'TEXT',
           memoryToSave: parsed.memoryToSave ? String(parsed.memoryToSave).trim() : null,
           skillName: parsed.skillName || null,
           skillArgs: parsed.skillArgs || null,
@@ -575,6 +580,28 @@ async function handleBuiltInCommand(
       return true;
     }
 
+    if (/^(on|always)$/i.test(speechArg)) {
+      setAlwaysVoiceMode(settings.conversationId, true);
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? '🎙️ បានបើក **Auto Voice Mode** — ខ្ញុំនឹងឆ្លើយតបជាសំឡេងទាំងពេលអ្នកវាយអក្សរ!'
+          : '🎙️ **Auto Voice Mode ON** — I will now reply with voice even to text messages!',
+      });
+      return true;
+    }
+
+    if (/^(off|auto)$/i.test(speechArg)) {
+      setAlwaysVoiceMode(settings.conversationId, false);
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? '💬 បានប្តូរទៅ **Smart Voice Mode** — ខ្ញុំនឹងឆ្លើយជា Text ឬ Voice តាមបរិបទសន្ទនា។'
+          : '💬 **Smart Voice Mode** — I will flexibly choose between text and voice based on context.',
+      });
+      return true;
+    }
+
     if (/^(male|ប្រុស)$/i.test(speechArg)) {
       setVoiceGender(settings.conversationId, 'male');
       await sendBotMessage({
@@ -833,7 +860,8 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
     }
 
     // Broadcast typing / voice-recording indicator immediately when responding directly
-    const wantsVoiceReply = shouldReplyWithVoice(msg, text);
+    const wantsVoiceReply =
+      shouldReplyWithVoice(msg, text) || isAlwaysVoiceMode(conversationId);
     const requestedGender = detectRequestedVoiceGender(text);
     if (requestedGender) {
       setVoiceGender(conversationId, requestedGender);
@@ -993,10 +1021,11 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       sentBotText = report.markdown;
       await sendBotMessage({ chatId, text: sentBotText });
     } else if (sentBotText) {
+      const preferVoice = wantsVoiceReply || aiOut.replyFormat === 'VOICE';
       await sendTextOrVoiceReply({
         chatId,
         text: sentBotText,
-        preferVoice: wantsVoiceReply,
+        preferVoice,
         voiceId: activeVoice.voiceId,
         gender: activeVoice.gender,
       });
