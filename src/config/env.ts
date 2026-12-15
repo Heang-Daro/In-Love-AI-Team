@@ -15,7 +15,7 @@ const envSchema = z.object({
   GEMINI_TTS_VOICE_FEMALE: z.string().default('Kore'),
   GEMINI_TTS_VOICE_MALE: z.string().default('Puck'),
   GEMINI_TTS_DEFAULT_GENDER: z.enum(['female', 'male']).default('female'),
-  TTS_SERVICE_URL: z.string().optional().default(''),
+  TTS_SERVICE_URL: z.string().optional().default(process.env.TTS_URL || ''),
   TTS_SERVICE_API_KEY: z.string().optional().default(''),
   GROUP_COOLDOWN_SECONDS: z.coerce.number().int().min(0).max(600).default(35),
   CONTEXT_WINDOW_MESSAGES: z.coerce.number().int().min(4).max(50).default(18),

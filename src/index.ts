@@ -38,6 +38,9 @@ async function bootstrap(): Promise<void> {
 
   app.listen(env.PORT, () => {
     console.log(`[inlove-ai-team] Listening on port ${env.PORT}`);
+    console.log(
+      `[VoiceService] TTS microservice: ${env.TTS_SERVICE_URL ? env.TTS_SERVICE_URL : '(not configured — using Gemini TTS fallback)'}`,
+    );
     if (env.CHATINLOVE_BOT_TOKEN) {
       getBotMe()
         .then((me) => {
