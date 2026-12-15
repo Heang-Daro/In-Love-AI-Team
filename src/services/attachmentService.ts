@@ -20,13 +20,31 @@ export interface AttachmentValidationResult {
 
 export function isSupportedAttachmentMime(mimeType?: string | null, fileName?: string | null): AttachmentValidationResult {
   const rawMime = (mimeType || '').split(';')[0].trim().toLowerCase();
-  if (rawMime.startsWith('image/') || rawMime.startsWith('text/') || SUPPORTED_EXACT_MIMES.has(rawMime)) {
+  if (
+    rawMime.startsWith('image/') ||
+    rawMime.startsWith('audio/') ||
+    rawMime.startsWith('text/') ||
+    SUPPORTED_EXACT_MIMES.has(rawMime)
+  ) {
     return { valid: true, normalizedMime: rawMime };
   }
 
   const ext = (fileName || '').split('.').pop()?.toLowerCase() || '';
   if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)) {
     return { valid: true, normalizedMime: `image/${ext === 'jpg' ? 'jpeg' : ext}` };
+  }
+  if (['ogg', 'oga', 'mp3', 'm4a', 'wav', 'webm', 'aac', 'flac'].includes(ext)) {
+    const audioMimeMap: Record<string, string> = {
+      ogg: 'audio/ogg',
+      oga: 'audio/ogg',
+      mp3: 'audio/mpeg',
+      m4a: 'audio/mp4',
+      wav: 'audio/wav',
+      webm: 'audio/webm',
+      aac: 'audio/aac',
+      flac: 'audio/flac',
+    };
+    return { valid: true, normalizedMime: audioMimeMap[ext] || 'audio/ogg' };
   }
   if (ext === 'pdf') {
     return { valid: true, normalizedMime: 'application/pdf' };
@@ -115,8 +133,12 @@ export async function analyzeAttachment(params: {
     const mime = mimeCheck.normalizedMime;
     const isText = mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml';
 
-    const instruction =
-      params.lang === 'km'
+    const isAudio = mime.startsWith('audio/');
+    const instruction = isAudio
+      ? params.lang === 'km'
+        ? 'ស្តាប់សារសំឡេងនេះ ហើយឆ្លើយតបដោយធម្មជាតិ ខ្លីច្បាស់ និងមានប្រយោជន៍ជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។'
+        : 'Listen to this voice message and respond naturally, concisely, and helpfully in the same language (English or Khmer).'
+      : params.lang === 'km'
         ? 'វិភាគឯកសារឬរូបភាពនេះ ហើយឆ្លើយតបជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។ សង្ខេបចំណុចសំខាន់ៗឱ្យច្បាស់លាស់។'
         : 'Analyze this attachment and respond clearly in English with key takeaways and helpful insights.';
 

@@ -1,0 +1,118 @@
+import { env } from '../config/env.js';
+import type { ChatInLoveWebhookPayload } from '../types/webhook.js';
+
+const VOICE_REQUEST_PATTERN =
+  /(?:reply\s+(?:with|in)\s+voice|send\s+(?:a\s+)?voice|speak\s+to\s+me|voice\s+note|ឆ្លើយជាសំឡេង|និយាយជាសំឡេង|ផ្ញើសំឡេង|សារសំឡេង)/i;
+
+export function isIncomingVoiceMessage(msg: ChatInLoveWebhookPayload['message']): boolean {
+  const type = (msg.messageType || '').trim().toUpperCase();
+  const mime = (msg.mimeType || '').trim().toLowerCase();
+  const fileName = (msg.fileName || '').trim().toLowerCase();
+  return (
+    type === 'VOICE' ||
+    mime.startsWith('audio/') ||
+    /\.(ogg|oga|mp3|m4a|wav|webm|aac)$/i.test(fileName)
+  );
+}
+
+export function shouldReplyWithVoice(
+  msg: ChatInLoveWebhookPayload['message'],
+  text: string,
+): boolean {
+  if (isIncomingVoiceMessage(msg)) {
+    return true;
+  }
+  return VOICE_REQUEST_PATTERN.test(text);
+}
+
+/**
+ * Generates spoken WAV audio from text using Gemini 3.8 TTS (`gemini-3.8-flash-tts`)
+ * via the Interactions API (`POST /v1beta/interactions`).
+ * Returns null gracefully if `GEMINI_API_KEY` is missing or TTS fails.
+ */
+export async function synthesizeSpeechWav(
+  text: string,
+  options?: { voice?: string; style?: string },
+): Promise<Buffer | null> {
+  const cleanText = text
+    .replace(/[*_`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 900);
+  if (!cleanText || !env.GEMINI_API_KEY) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25_000);
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': env.GEMINI_API_KEY,
+      },
+      body: JSON.stringify({
+        model: 'gemini-3.8-flash-tts',
+        input: [
+          {
+            type: 'user_input',
+            content: [
+              {
+                type: 'text',
+                text: cleanText,
+                annotations: [
+                  {
+                    type: 'speech_metadata',
+                    style: options?.style || 'warm, clear, and friendly',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ voice: options?.voice || 'Kore' }],
+        },
+      }),
+    });
+
+    if (!res.ok) {
+      return null;
+    }
+
+    const data = (await res.json()) as {
+      output_audio?: { data?: string };
+      steps?: Array<{
+        type?: string;
+        content?: Array<{ type?: string; data?: string }>;
+      }>;
+    };
+
+    let base64Audio = data.output_audio?.data;
+    if (!base64Audio && Array.isArray(data.steps)) {
+      for (let i = data.steps.length - 1; i >= 0; i -= 1) {
+        const step = data.steps[i];
+        if (step.type === 'model_output' && Array.isArray(step.content)) {
+          const audioBlock = step.content.find((c) => c.type === 'audio' && c.data);
+          if (audioBlock?.data) {
+            base64Audio = audioBlock.data;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!base64Audio) {
+      return null;
+    }
+
+    return Buffer.from(base64Audio, 'base64');
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}

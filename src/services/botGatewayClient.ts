@@ -54,13 +54,33 @@ export async function sendBotMessage(params: {
   });
 }
 
+export async function sendBotChatAction(params: {
+  chatId: string;
+  action?: 'TYPING' | 'RECORD_VOICE' | 'STOP_TYPING';
+  isTyping?: boolean;
+}): Promise<void> {
+  try {
+    await requestGateway('/api/bot-api/sendChatAction', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chatId: params.chatId,
+        action: params.action || 'TYPING',
+        ...(params.isTyping !== undefined ? { isTyping: params.isTyping } : {}),
+      }),
+    });
+  } catch {
+    // Non-fatal: older gateway deployments may not expose sendChatAction
+  }
+}
+
 export async function sendBotMedia(params: {
   chatId: string;
   buffer: Buffer;
   fileName: string;
   mimeType: string;
   caption?: string;
-  messageType?: 'IMAGE' | 'FILE';
+  messageType?: 'IMAGE' | 'FILE' | 'VOICE';
   buttons?: InlineButton[][];
 }): Promise<unknown> {
   const form = new FormData();

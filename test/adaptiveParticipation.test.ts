@@ -28,6 +28,10 @@ import {
 } from '../src/services/presentationService.js';
 import { runTechnicalResearch } from '../src/services/researchService.js';
 import {
+  isIncomingVoiceMessage,
+  shouldReplyWithVoice,
+} from '../src/services/voiceService.js';
+import {
   createTask,
   listTasks,
   markTaskDone,
@@ -348,10 +352,13 @@ test('integration: processIncomingWebhook handles natural-language flows and sup
         text: 'Create a presentation about Mobile Growth',
       },
     });
-    assert.equal(sentCalls.length, 1);
-    assert.ok(sentCalls[0]?.url.endsWith('/api/bot-api/sendMessage'));
-    assert.ok(String(sentCalls[0]?.body.text).includes('Mobile Growth'));
-    assert.ok(Array.isArray(sentCalls[0]?.body.buttons));
+    const slidesMsgCalls = sentCalls.filter((c) => c.url.endsWith('/api/bot-api/sendMessage'));
+    const typingCalls = sentCalls.filter((c) => c.url.endsWith('/api/bot-api/sendChatAction'));
+    assert.equal(typingCalls.length, 1);
+    assert.equal(typingCalls[0]?.body.action, 'TYPING');
+    assert.equal(slidesMsgCalls.length, 1);
+    assert.ok(String(slidesMsgCalls[0]?.body.text).includes('Mobile Growth'));
+    assert.ok(Array.isArray(slidesMsgCalls[0]?.body.buttons));
 
     // 3. Natural-language task request in private chat without slash command
     await processIncomingWebhook({
@@ -365,12 +372,39 @@ test('integration: processIncomingWebhook handles natural-language flows and sup
         text: 'Create a task: Fix login redirect',
       },
     });
-    assert.equal(sentCalls.length, 2);
-    assert.ok(sentCalls[1]?.url.endsWith('/api/bot-api/sendMessage'));
-    assert.ok(String(sentCalls[1]?.body.text).includes('Fix login redirect'));
+    const allMsgCalls = sentCalls.filter((c) => c.url.endsWith('/api/bot-api/sendMessage'));
+    assert.equal(allMsgCalls.length, 2);
+    assert.ok(String(allMsgCalls[1]?.body.text).includes('Fix login redirect'));
   } finally {
     env.CHATINLOVE_BOT_TOKEN = originalToken;
     env.GEMINI_API_KEY = originalGeminiKey;
     globalThis.fetch = originalFetch;
   }
+});
+
+test('supports audio/voice MIME types and detects voice conversation triggers', () => {
+  assert.equal(isSupportedAttachmentMime('audio/ogg; codecs=opus', 'voice.ogg').valid, true);
+  assert.equal(isSupportedAttachmentMime('application/octet-stream', 'note.m4a').valid, true);
+
+  assert.equal(
+    isIncomingVoiceMessage({
+      messageId: 'm_v1',
+      chatId: 'c1',
+      sender: { id: 'u1', name: 'Alice' },
+      messageType: 'VOICE',
+      mimeType: 'audio/ogg',
+    }),
+    true,
+  );
+  assert.equal(
+    shouldReplyWithVoice(
+      {
+        messageId: 'm_t1',
+        chatId: 'c1',
+        sender: { id: 'u1', name: 'Alice' },
+      },
+      'សូមឆ្លើយជាសំឡេង',
+    ),
+    true,
+  );
 });

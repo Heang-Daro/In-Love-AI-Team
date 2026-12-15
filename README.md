@@ -11,6 +11,7 @@ Collaborative, adaptive AI social assistant for **ChatInLove** (Phases 1–6).
 - **Group Collaboration & Tasks**: `/tasks`, `/task add <title>`, `/summary`, and inline buttons (`Accept`, `Decline`, `Mark Done`) backed by `ai_tasks` & `ai_task_members`.
 - **PowerPoint Presentation Creator**: `/slides <topic>` generates an outline with inline `[✅ Generate .pptx]` and `[✏️ Revise Outline]` buttons, then builds a 16:9 `.pptx` via `PptxGenJS` and uploads it with `/api/bot-api/sendMedia`.
 - **Research & File Attachment Processing**: `/research <topic>` delivers structured technical comparisons, risks, and action plans; uploaded images (`PNG/JPG/WEBP`), `PDF`, and text files (`TXT/MD/CSV/JSON`) are safely validated and analyzed via Gemini multimodal.
+- **Typing Indicator & Bidirectional Voice**: Broadcasts real-time `TYPING` / `RECORD_VOICE` status via `/api/bot-api/sendChatAction`, understands incoming voice notes (`audio/*`), and replies with spoken WAV audio via Gemini 3.8 TTS (`/voice <text>` or automatic voice-to-voice replies).
 - **Group Control**: Add `@in_love_assistance_bot` to a group to enable AI; remove it to disable. Members can also switch `/ai mode adaptive` or `/ai mode mentions`.
 - **Strict Language Guard**: Supports Khmer (`km`) and English (`en`) without mixing unrelated scripts.
 - **PostgreSQL Persistence**: Auto-creates `ai_conversation_settings`, `ai_message_events`, `ai_context_messages`, `ai_interactions`, `ai_memories`, `ai_user_preferences`, `ai_tasks`, `ai_task_members`, and `ai_agent_jobs`.

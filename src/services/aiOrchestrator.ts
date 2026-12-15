@@ -3,7 +3,7 @@ import { AiDecisionType, ChatInLoveWebhookPayload, ContextMessage, ConversationS
 import { evaluateStage1Participation } from './adaptiveParticipation.js';
 import { analyzeConversationContext, ConversationContextAnalysis } from './conversationIntelligence.js';
 import { analyzeAttachment } from './attachmentService.js';
-import { sendBotMedia, sendBotMessage } from './botGatewayClient.js';
+import { sendBotChatAction, sendBotMedia, sendBotMessage } from './botGatewayClient.js';
 import {
   appendContextMessage,
   claimIncomingEvent,
@@ -40,6 +40,11 @@ import {
   markTaskDone,
   updateTaskMemberStatus,
 } from './taskService.js';
+import {
+  isIncomingVoiceMessage,
+  shouldReplyWithVoice,
+  synthesizeSpeechWav,
+} from './voiceService.js';
 
 interface GeminiDecisionOutput {
   decision: AiDecisionType;
@@ -184,61 +189,73 @@ Return STRICT JSON ONLY (no markdown fences):
   "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic if CREATE_PRESENTATION or RESEARCH" }
 }`;
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25_000);
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.55,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+  const body = JSON.stringify({
+    contents: [
+      {
+        role: 'user',
+        parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }],
+      },
+    ],
+    generationConfig: {
+      temperature: 0.55,
+      responseMimeType: 'application/json',
+    },
+  });
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`Gemini API failed (${res.status}): ${errText.slice(0, 200)}`);
+  let lastStatus = 0;
+  let lastErrText = '';
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25_000);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+
+      if (res.ok) {
+        const data = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const parsed = JSON.parse(stripFences(rawText)) as Partial<GeminiDecisionOutput>;
+
+        const decision: AiDecisionType = parsed.decision || (params.mustRespond ? 'RESPOND' : 'STAY_SILENT');
+        if (decision === 'STAY_SILENT' && !params.mustRespond) {
+          return {
+            decision: 'STAY_SILENT',
+            intent: parsed.intent || 'CASUAL_GROUP_CHAT',
+            reason: parsed.reason || 'AI decided not to interrupt',
+            response: null,
+          };
+        }
+
+        return {
+          decision: decision === 'STAY_SILENT' ? 'RESPOND' : decision,
+          intent: parsed.intent || 'CONVERSATION',
+          reason: parsed.reason || 'Generated response',
+          response: parsed.response ? String(parsed.response).trim() : null,
+          memoryToSave: parsed.memoryToSave ? String(parsed.memoryToSave).trim() : null,
+          skillName: parsed.skillName || null,
+          skillArgs: parsed.skillArgs || null,
+        };
+      }
+
+      lastStatus = res.status;
+      lastErrText = await res.text().catch(() => '');
+      if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && attempt < 2) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+      throw new Error(`Gemini API failed (${res.status}): ${lastErrText.slice(0, 200)}`);
+    } finally {
+      clearTimeout(timeout);
     }
-
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const parsed = JSON.parse(stripFences(rawText)) as Partial<GeminiDecisionOutput>;
-
-    const decision: AiDecisionType = parsed.decision || (params.mustRespond ? 'RESPOND' : 'STAY_SILENT');
-    if (decision === 'STAY_SILENT' && !params.mustRespond) {
-      return {
-        decision: 'STAY_SILENT',
-        intent: parsed.intent || 'CASUAL_GROUP_CHAT',
-        reason: parsed.reason || 'AI decided not to interrupt',
-        response: null,
-      };
-    }
-
-    return {
-      decision: decision === 'STAY_SILENT' ? 'RESPOND' : decision,
-      intent: parsed.intent || 'CONVERSATION',
-      reason: parsed.reason || 'Generated response',
-      response: parsed.response ? String(parsed.response).trim() : null,
-      memoryToSave: parsed.memoryToSave ? String(parsed.memoryToSave).trim() : null,
-      skillName: parsed.skillName || null,
-      skillArgs: parsed.skillArgs || null,
-    };
-  } finally {
-    clearTimeout(timeout);
   }
+  throw new Error(`Gemini API failed (${lastStatus}): ${lastErrText.slice(0, 200)}`);
 }
 
 export function isGroupSettingsAdmin(params: {
@@ -504,8 +521,37 @@ async function handleBuiltInCommand(
       });
       return true;
     }
+    void sendBotChatAction({ chatId, action: 'TYPING' });
     const report = await runTechnicalResearch(topic, lang);
     await sendBotMessage({ chatId, text: report.markdown });
+    return true;
+  }
+
+  if (lower.startsWith('/voice')) {
+    const speechText = trimmed.slice(6).trim();
+    if (!speechText) {
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? 'សូមបញ្ចូលអត្ថបទដែលចង់ឱ្យខ្ញុំនិយាយ! ឧទាហរណ៍៖ `/voice សួស្តីអ្នកទាំងអស់គ្នា`'
+          : 'Please provide text to speak! Example: `/voice Hello everyone, ready for standup?`',
+      });
+      return true;
+    }
+    void sendBotChatAction({ chatId, action: 'RECORD_VOICE' });
+    const audioBuf = await synthesizeSpeechWav(speechText);
+    if (audioBuf) {
+      await sendBotMedia({
+        chatId,
+        buffer: audioBuf,
+        fileName: 'inlove-ai-voice.wav',
+        mimeType: 'audio/wav',
+        messageType: 'VOICE',
+        caption: speechText,
+      });
+    } else {
+      await sendBotMessage({ chatId, text: speechText });
+    }
     return true;
   }
 
@@ -717,7 +763,14 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       return;
     }
 
-    // 2.5 Attachment analysis (FR-14: Images, PDFs, Text files)
+    // Broadcast typing / voice-recording indicator immediately so users see Bot activity
+    const wantsVoiceReply = shouldReplyWithVoice(msg, text);
+    void sendBotChatAction({
+      chatId,
+      action: isIncomingVoiceMessage(msg) || wantsVoiceReply ? 'RECORD_VOICE' : 'TYPING',
+    });
+
+    // 2.5 Attachment & Voice Note analysis (FR-14: Images, Audio/Voice, PDFs, Text files)
     if (msg.fileUrl) {
       const analysis = await analyzeAttachment({
         fileUrl: msg.fileUrl,
@@ -728,9 +781,21 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         lang,
       });
       await sendBotMessage({ chatId, text: analysis });
+      if (wantsVoiceReply) {
+        const audioBuf = await synthesizeSpeechWav(analysis);
+        if (audioBuf) {
+          await sendBotMedia({
+            chatId,
+            buffer: audioBuf,
+            fileName: 'voice-reply.wav',
+            mimeType: 'audio/wav',
+            messageType: 'VOICE',
+          });
+        }
+      }
       await appendContextMessage(conversationId, {
         messageId: `bot_${payload.updateId}`,
-        senderId: env.CHATINLOVE_BOT_USER_ID || 'inlove_ai',
+        senderId: env.CHATINLOVE_BOT_USER_ID || env.CHATINLOVE_BOT_USERNAME,
         senderName: 'In Love AI',
         isBot: true,
         content: analysis,
@@ -742,8 +807,8 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         userId: senderId,
         inputMessageId: msg.messageId,
         decision: 'USE_SKILL',
-        intent: 'ANALYZE_ATTACHMENT',
-        reason: 'Processed uploaded file attachment',
+        intent: isIncomingVoiceMessage(msg) ? 'VOICE_CONVERSATION' : 'ANALYZE_ATTACHMENT',
+        reason: isIncomingVoiceMessage(msg) ? 'Processed incoming voice note' : 'Processed uploaded file attachment',
         responseText: analysis,
       });
       await markEventStatus(payload.updateId, 'PROCESSED');
@@ -782,6 +847,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
     });
 
     if (aiOut.decision === 'STAY_SILENT' || (aiOut.decision !== 'USE_SKILL' && !aiOut.response)) {
+      void sendBotChatAction({ chatId, action: 'STOP_TYPING', isTyping: false });
       await logAiInteraction({
         conversationId,
         userId: senderId,
@@ -840,6 +906,18 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       await sendBotMessage({ chatId, text: sentBotText });
     } else if (sentBotText) {
       await sendBotMessage({ chatId, text: sentBotText });
+      if (wantsVoiceReply) {
+        const audioBuf = await synthesizeSpeechWav(sentBotText);
+        if (audioBuf) {
+          await sendBotMedia({
+            chatId,
+            buffer: audioBuf,
+            fileName: 'voice-reply.wav',
+            mimeType: 'audio/wav',
+            messageType: 'VOICE',
+          });
+        }
+      }
     }
     if (memoryAllowed && aiOut.memoryToSave) {
       await saveMemory({
