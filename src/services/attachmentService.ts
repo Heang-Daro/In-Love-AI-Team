@@ -102,7 +102,9 @@ export async function analyzeAttachment(params: {
   fileSize?: number | null;
   userPrompt?: string | null;
   lang: SupportedLang;
-}): Promise<string> {
+  isGroup?: boolean;
+  mustRespond?: boolean;
+}): Promise<string | null> {
   if (!isSafeAttachmentUrl(params.fileUrl)) {
     return params.lang === 'km'
       ? '⚠️ មិនអាចចូលមើលតំណភ្ជាប់ឯកសារនេះបានទេ (URL មិនត្រឹមត្រូវ ឬមិនមានសុវត្ថិភាព)។'
@@ -147,11 +149,16 @@ export async function analyzeAttachment(params: {
     const isText = mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml';
 
     const isAudio = mime.startsWith('audio/');
+    const groupAdaptiveRule =
+      params.isGroup && !params.mustRespond
+        ? ' This was sent in a GROUP chat without directly mentioning you. If the speaker is NOT addressing you ("In Love AI") and NOT asking a question/request that needs AI help (just casual chat between members), respond with ONLY the exact token [SILENT].'
+        : '';
     const instruction = isAudio
-      ? 'Listen carefully to this voice message. Detect the language the user is speaking (such as Khmer or English) and reply naturally, concisely, and helpfully in THAT SAME LANGUAGE. Never mix unrelated scripts (no Thai/Lao/Vietnamese in Khmer replies).'
-      : params.lang === 'km'
-        ? 'វិភាគឯកសារឬរូបភាពនេះ ហើយឆ្លើយតបជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។ សង្ខេបចំណុចសំខាន់ៗឱ្យច្បាស់លាស់។'
-        : 'Analyze this attachment and respond clearly in English with key takeaways and helpful insights.';
+      ? `Listen carefully to this voice message. Detect the language the user is speaking (such as Khmer or English) and reply naturally, concisely, and helpfully in THAT SAME LANGUAGE. Never mix unrelated scripts (no Thai/Lao/Vietnamese in Khmer replies).${groupAdaptiveRule}`
+      : (params.lang === 'km'
+          ? 'វិភាគឯកសារឬរូបភាពនេះ ហើយឆ្លើយតបជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។ សង្ខេបចំណុចសំខាន់ៗឱ្យច្បាស់លាស់។'
+          : 'Analyze this attachment and respond clearly in English with key takeaways and helpful insights.') +
+        groupAdaptiveRule;
 
     const promptText = params.userPrompt?.trim()
       ? `${instruction}\n\nUser question/caption: ${params.userPrompt.trim()}`
@@ -192,6 +199,9 @@ export async function analyzeAttachment(params: {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
     const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (reply === '[SILENT]' && params.isGroup && !params.mustRespond) {
+      return null;
+    }
     return (
       reply ||
       (params.lang === 'km'

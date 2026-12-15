@@ -410,4 +410,18 @@ test('supports audio/voice MIME types and detects voice conversation triggers', 
     ),
     true,
   );
+
+  const groupVoiceRes = evaluateStage1Participation({
+    payload: makePayload({
+      text: '',
+      messageType: 'VOICE',
+      fileUrl: 'https://cdn.example.com/voice.webm',
+      mimeType: 'audio/webm',
+    }),
+    settings: baseSettings,
+    botUserId: 'bot_user_1',
+    botUsername: 'in_love_assistance_bot',
+    cooldownSeconds: 35,
+  });
+  assert.equal(groupVoiceRes.action, 'EVALUATE_AI');
 });

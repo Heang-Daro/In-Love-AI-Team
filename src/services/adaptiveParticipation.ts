@@ -77,7 +77,8 @@ export function evaluateStage1Participation(params: {
     return { action: 'STAY_SILENT', reason: 'Human-to-human reply — preventing unnecessary interruption', analysis };
   }
 
-  if (!text || TRIVIAL_CHATTER_PATTERN.test(text)) {
+  const hasAttachment = Boolean(msg.fileUrl);
+  if ((!text && !hasAttachment) || (text && TRIVIAL_CHATTER_PATTERN.test(text))) {
     return { action: 'STAY_SILENT', reason: 'Trivial casual chatter', analysis };
   }
 
@@ -93,10 +94,17 @@ export function evaluateStage1Participation(params: {
     }
   }
 
-  if (analysis.groupNeed === 'OFFER_HELP' || HELP_OR_QUESTION_PATTERN.test(text) || text.length >= 25) {
+  if (
+    hasAttachment ||
+    analysis.groupNeed === 'OFFER_HELP' ||
+    HELP_OR_QUESTION_PATTERN.test(text) ||
+    text.length >= 25
+  ) {
     return {
       action: 'EVALUATE_AI',
-      reason: `Conversation intelligence detected ${analysis.detectedIntent}`,
+      reason: hasAttachment
+        ? 'Voice/media attachment in adaptive group — evaluate if AI help is requested'
+        : `Conversation intelligence detected ${analysis.detectedIntent}`,
       analysis,
     };
   }

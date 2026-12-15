@@ -784,12 +784,14 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       return;
     }
 
-    // Broadcast typing / voice-recording indicator immediately so users see Bot activity
+    // Broadcast typing / voice-recording indicator immediately when responding directly
     const wantsVoiceReply = shouldReplyWithVoice(msg, text);
-    void sendBotChatAction({
-      chatId,
-      action: isIncomingVoiceMessage(msg) || wantsVoiceReply ? 'RECORD_VOICE' : 'TYPING',
-    });
+    if (stage1.action === 'MUST_RESPOND') {
+      void sendBotChatAction({
+        chatId,
+        action: isIncomingVoiceMessage(msg) || wantsVoiceReply ? 'RECORD_VOICE' : 'TYPING',
+      });
+    }
 
     // 2.5 Attachment & Voice Note analysis (FR-14: Images, Audio/Voice, PDFs, Text files)
     if (msg.fileUrl) {
@@ -803,7 +805,22 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         fileSize: msg.fileSize,
         userPrompt: text,
         lang: voiceLang,
+        isGroup: convType === 'GROUP',
+        mustRespond: stage1.action === 'MUST_RESPOND',
       });
+      if (!analysis) {
+        await logAiInteraction({
+          conversationId,
+          userId: senderId,
+          inputMessageId: msg.messageId,
+          decision: 'STAY_SILENT',
+          intent: isIncomingVoiceMessage(msg) ? 'GROUP_VOICE_CASUAL' : 'GROUP_MEDIA_CASUAL',
+          reason: 'Group attachment did not address AI',
+          responseText: null,
+        });
+        await markEventStatus(payload.updateId, 'SILENT');
+        return;
+      }
       await sendTextOrVoiceReply({ chatId, text: analysis, preferVoice: wantsVoiceReply });
       await appendContextMessage(conversationId, {
         messageId: `bot_${payload.updateId}`,
