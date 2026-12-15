@@ -1,0 +1,176 @@
+import { env } from '../config/env.js';
+import type { SupportedLang } from './languageDetector.js';
+
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const SUPPORTED_EXACT_MIMES = new Set([
+  'application/pdf',
+  'application/json',
+  'application/xml',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+]);
+
+export interface AttachmentValidationResult {
+  valid: boolean;
+  reason?: string;
+  normalizedMime?: string;
+}
+
+export function isSupportedAttachmentMime(mimeType?: string | null, fileName?: string | null): AttachmentValidationResult {
+  const rawMime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  if (rawMime.startsWith('image/') || rawMime.startsWith('text/') || SUPPORTED_EXACT_MIMES.has(rawMime)) {
+    return { valid: true, normalizedMime: rawMime };
+  }
+
+  const ext = (fileName || '').split('.').pop()?.toLowerCase() || '';
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)) {
+    return { valid: true, normalizedMime: `image/${ext === 'jpg' ? 'jpeg' : ext}` };
+  }
+  if (ext === 'pdf') {
+    return { valid: true, normalizedMime: 'application/pdf' };
+  }
+  if (['txt', 'md', 'csv', 'json', 'log'].includes(ext)) {
+    return { valid: true, normalizedMime: ext === 'json' ? 'application/json' : 'text/plain' };
+  }
+
+  return {
+    valid: false,
+    reason: rawMime ? `Unsupported MIME type: ${rawMime}` : 'Unsupported attachment type',
+  };
+}
+
+export function isSafeAttachmentUrl(rawUrl?: string | null): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('169.254.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function analyzeAttachment(params: {
+  fileUrl: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+  fileSize?: number | null;
+  userPrompt?: string | null;
+  lang: SupportedLang;
+}): Promise<string> {
+  if (!isSafeAttachmentUrl(params.fileUrl)) {
+    return params.lang === 'km'
+      ? '⚠️ មិនអាចចូលមើលតំណភ្ជាប់ឯកសារនេះបានទេ (URL មិនត្រឹមត្រូវ ឬមិនមានសុវត្ថិភាព)។'
+      : '⚠️ Cannot access this attachment URL (invalid or unsafe URL).';
+  }
+
+  if (typeof params.fileSize === 'number' && params.fileSize > MAX_ATTACHMENT_BYTES) {
+    return params.lang === 'km'
+      ? '⚠️ ឯកសារនេះធំពេក (លើសពី 15 MB)។ សូមផ្ញើឯកសារដែលមានទំហំតូចជាងនេះ។'
+      : '⚠️ This file is too large (over 15 MB). Please send a smaller file.';
+  }
+
+  const mimeCheck = isSupportedAttachmentMime(params.mimeType, params.fileName);
+  if (!mimeCheck.valid || !mimeCheck.normalizedMime) {
+    return params.lang === 'km'
+      ? '📄 ខ្ញុំអាចវិភាគរូបភាព (PNG/JPG/WEBP), PDF, និងឯកសារអក្សរ (TXT/MD/CSV/JSON) បាន។'
+      : '📄 I currently support analyzing images (PNG/JPG/WEBP), PDFs, and text files (TXT/MD/CSV/JSON).';
+  }
+
+  if (!env.GEMINI_API_KEY) {
+    return params.lang === 'km'
+      ? `📎 បានទទួលឯកសារ **${params.fileName || 'attachment'}** (${mimeCheck.normalizedMime}) ប៉ុន្តែ GEMINI_API_KEY មិនទាន់បានកំណត់នៅលើ Server ទេ។`
+      : `📎 Received **${params.fileName || 'attachment'}** (${mimeCheck.normalizedMime}), but GEMINI_API_KEY is not configured.`;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25_000);
+  try {
+    const fileRes = await fetch(params.fileUrl, { signal: controller.signal });
+    if (!fileRes.ok) {
+      throw new Error(`Attachment download failed (${fileRes.status})`);
+    }
+    const arrayBuf = await fileRes.arrayBuffer();
+    if (arrayBuf.byteLength > MAX_ATTACHMENT_BYTES) {
+      return params.lang === 'km'
+        ? '⚠️ ឯកសារនេះមានទំហំលើសពី 15 MB។'
+        : '⚠️ Attachment exceeds the 15 MB limit.';
+    }
+
+    const buffer = Buffer.from(arrayBuf);
+    const mime = mimeCheck.normalizedMime;
+    const isText = mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml';
+
+    const instruction =
+      params.lang === 'km'
+        ? 'វិភាគឯកសារឬរូបភាពនេះ ហើយឆ្លើយតបជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។ សង្ខេបចំណុចសំខាន់ៗឱ្យច្បាស់លាស់។'
+        : 'Analyze this attachment and respond clearly in English with key takeaways and helpful insights.';
+
+    const promptText = params.userPrompt?.trim()
+      ? `${instruction}\n\nUser question/caption: ${params.userPrompt.trim()}`
+      : instruction;
+
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = isText
+      ? [{ text: `${promptText}\n\nFile (${params.fileName || 'document'}):\n${buffer.toString('utf8').slice(0, 60_000)}` }]
+      : [
+          { text: promptText },
+          {
+            inlineData: {
+              mimeType: mime,
+              data: buffer.toString('base64'),
+            },
+          },
+        ];
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+    const aiRes = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.35,
+          maxOutputTokens: 1200,
+        },
+      }),
+    });
+
+    if (!aiRes.ok) {
+      const errText = await aiRes.text().catch(() => '');
+      throw new Error(`Gemini attachment analysis failed (${aiRes.status}): ${errText.slice(0, 160)}`);
+    }
+
+    const data = (await aiRes.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    return (
+      reply ||
+      (params.lang === 'km'
+        ? '📎 បានអានឯកសាររួចរាល់ ប៉ុន្តែមិនមានខ្លឹមសារគ្រប់គ្រាន់សម្រាប់សង្ខេបទេ។'
+        : '📎 File processed, but no extractable summary was returned.')
+    );
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return params.lang === 'km'
+      ? `❌ មិនអាចវិភាគឯកសារបានទេ៖ ${msg}`
+      : `❌ Could not process attachment: ${msg}`;
+  } finally {
+    clearTimeout(timeout);
+  }
+}

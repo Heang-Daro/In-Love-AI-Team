@@ -11,10 +11,15 @@ import {
   setUserMemoryConsent,
 } from '../src/services/memoryEngine.js';
 import {
+  isSafeAttachmentUrl,
+  isSupportedAttachmentMime,
+} from '../src/services/attachmentService.js';
+import {
   createPresentationJob,
   generatePptxBuffer,
   revisePresentationJob,
 } from '../src/services/presentationService.js';
+import { runTechnicalResearch } from '../src/services/researchService.js';
 import {
   createTask,
   listTasks,
@@ -191,4 +196,26 @@ test('creates presentation outline job, revises it, and generates valid PPTX buf
   assert.ok(buffer.length > 5000);
   // PPTX is a ZIP archive starting with 'PK'
   assert.equal(buffer.subarray(0, 2).toString('utf8'), 'PK');
+});
+
+test('validates attachment URLs and supported MIME types safely', () => {
+  assert.equal(isSafeAttachmentUrl('https://cdn.example.com/report.pdf'), true);
+  assert.equal(isSafeAttachmentUrl('http://127.0.0.1:8080/secret'), false);
+  assert.equal(isSafeAttachmentUrl('http://169.254.169.254/latest/meta-data'), false);
+  assert.equal(isSafeAttachmentUrl('file:///etc/passwd'), false);
+
+  assert.equal(isSupportedAttachmentMime('application/pdf', 'doc.pdf').valid, true);
+  assert.equal(isSupportedAttachmentMime('image/png', 'photo.png').valid, true);
+  assert.equal(isSupportedAttachmentMime('application/octet-stream', 'notes.md').valid, true);
+  assert.equal(isSupportedAttachmentMime('application/x-msdownload', 'app.exe').valid, false);
+});
+
+test('generates structured technical research report in Khmer and English', async () => {
+  const enReport = await runTechnicalResearch('PostgreSQL vs MongoDB', 'en');
+  assert.equal(enReport.lang, 'en');
+  assert.ok(enReport.markdown.includes('PostgreSQL vs MongoDB'));
+
+  const kmReport = await runTechnicalResearch('Cloudflare Workers', 'km');
+  assert.equal(kmReport.lang, 'km');
+  assert.ok(kmReport.markdown.includes('Cloudflare Workers'));
 });

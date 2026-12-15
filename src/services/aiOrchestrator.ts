@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
 import { AiDecisionType, ChatInLoveWebhookPayload, ContextMessage, ConversationSettings } from '../types/webhook.js';
 import { evaluateStage1Participation } from './adaptiveParticipation.js';
+import { analyzeAttachment } from './attachmentService.js';
 import { sendBotMedia, sendBotMessage } from './botGatewayClient.js';
 import {
   appendContextMessage,
@@ -22,6 +23,7 @@ import {
   setUserMemoryConsent,
 } from './memoryEngine.js';
 import { buildSystemPrompt } from './personalityEngine.js';
+import { runTechnicalResearch } from './researchService.js';
 import {
   createPresentationJob,
   formatOutlineMessage,
@@ -44,7 +46,7 @@ interface GeminiDecisionOutput {
   reason: string;
   response: string | null;
   memoryToSave?: string | null;
-  skillName?: 'CREATE_TASK' | 'CREATE_PRESENTATION' | null;
+  skillName?: 'CREATE_TASK' | 'CREATE_PRESENTATION' | 'RESEARCH' | null;
   skillArgs?: { title?: string; topic?: string } | null;
 }
 
@@ -114,8 +116,8 @@ Return STRICT JSON ONLY (no markdown fences):
   "reason": "brief internal explanation",
   "response": "string or null (MUST be null when decision is STAY_SILENT)",
   "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)",
-  "skillName": "CREATE_TASK | CREATE_PRESENTATION | null (only when decision is USE_SKILL)",
-  "skillArgs": { "title": "task title if CREATE_TASK", "topic": "presentation topic if CREATE_PRESENTATION" }
+  "skillName": "CREATE_TASK | CREATE_PRESENTATION | RESEARCH | null (only when decision is USE_SKILL)",
+  "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic if CREATE_PRESENTATION or RESEARCH" }
 }`;
 
   const controller = new AbortController();
@@ -197,12 +199,12 @@ async function handleBuiltInCommand(
         ? `សួស្តី! ខ្ញុំគឺ **In Love AI** (@${env.CHATINLOVE_BOT_USERNAME}) 🤖\n` +
           '• ក្នុងឆាតឯកជន អ្នកអាចសួរ ឬពិភាក្សាជាមួយខ្ញុំបានគ្រប់ពេល។\n' +
           '• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក `@in_love_assistance_bot` ហៅខ្ញុំ។\n' +
-          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`\n' +
+          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`\n' +
           '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`'
         : `Hey there! I'm **In Love AI** (@${env.CHATINLOVE_BOT_USERNAME}) 🤖\n` +
           '• In private chat, talk to me anytime.\n' +
           '• In groups, I stay quiet during casual banter and jump in when mentioned (`@in_love_assistance_bot`), replied to, or when I can genuinely help.\n' +
-          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`\n' +
+          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`\n' +
           '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`';
     await sendBotMessage({ chatId, text: msg });
     return true;
@@ -385,6 +387,22 @@ async function handleBuiltInCommand(
         ],
       ],
     });
+    return true;
+  }
+
+  if (lower.startsWith('/research')) {
+    const topic = trimmed.slice(9).trim();
+    if (!topic) {
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? 'សូមបញ្ចូលប្រធានបទសម្រាប់ស្រាវជ្រាវ! ឧទាហរណ៍៖ `/research PostgreSQL vs MongoDB`'
+          : 'Please provide a topic to research! Example: `/research PostgreSQL vs MongoDB`',
+      });
+      return true;
+    }
+    const report = await runTechnicalResearch(topic, lang);
+    await sendBotMessage({ chatId, text: report.markdown });
     return true;
   }
 
@@ -594,6 +612,39 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       return;
     }
 
+    // 2.5 Attachment analysis (FR-14: Images, PDFs, Text files)
+    if (msg.fileUrl) {
+      const analysis = await analyzeAttachment({
+        fileUrl: msg.fileUrl,
+        fileName: msg.fileName,
+        mimeType: msg.mimeType,
+        fileSize: msg.fileSize,
+        userPrompt: text,
+        lang,
+      });
+      await sendBotMessage({ chatId, text: analysis });
+      await appendContextMessage(conversationId, {
+        messageId: `bot_${payload.updateId}`,
+        senderId: env.CHATINLOVE_BOT_USER_ID || 'inlove_ai',
+        senderName: 'In Love AI',
+        isBot: true,
+        content: analysis,
+        sentAt: new Date(),
+      });
+      await updateConversationSettings(conversationId, { lastBotReplyAt: new Date() });
+      await logAiInteraction({
+        conversationId,
+        userId: senderId,
+        inputMessageId: msg.messageId,
+        decision: 'USE_SKILL',
+        intent: 'ANALYZE_ATTACHMENT',
+        reason: 'Processed uploaded file attachment',
+        responseText: analysis,
+      });
+      await markEventStatus(payload.updateId, 'PROCESSED');
+      return;
+    }
+
     // 3. Load recent conversation context & isolated scoped memories
     const scope = resolveIsolatedMemoryScope({
       conversationType: convType,
@@ -666,6 +717,9 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
           ],
         ],
       });
+    } else if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'RESEARCH' && aiOut.skillArgs?.topic) {
+      const report = await runTechnicalResearch(aiOut.skillArgs.topic, lang);
+      await sendBotMessage({ chatId, text: report.markdown });
     } else {
       await sendBotMessage({ chatId, text: aiOut.response });
     }
