@@ -17,9 +17,32 @@ export function getDefaultPersonality(): PersonalityConfig {
   };
 }
 
+export function getCreatorSummary(lang: SupportedLang): string {
+  const bioLine = env.CREATOR_BIO.trim() ? `\n• ${env.CREATOR_BIO.trim()}` : '';
+  if (lang === 'km') {
+    return (
+      `✨ **អំពីកម្មវិធី ${env.APP_NAME} និងអ្នកបង្កើត**\n` +
+      `• **អ្នកបង្កើត (Creator):** ${env.CREATOR_NAME} (${env.CREATOR_ROLE})\n` +
+      `• **GitHub:** ${env.CREATOR_GITHUB}${bioLine}`
+    );
+  }
+  return (
+    `✨ **About ${env.APP_NAME} & Creator**\n` +
+    `• **Creator:** ${env.CREATOR_NAME} (${env.CREATOR_ROLE})\n` +
+    `• **GitHub:** ${env.CREATOR_GITHUB}${bioLine}`
+  );
+}
+
 export function buildSystemPrompt(lang: SupportedLang, personality: PersonalityConfig = getDefaultPersonality()): string {
+  const bioClause = env.CREATOR_BIO.trim() ? `\n- Bio / Contact: ${env.CREATOR_BIO.trim()}` : '';
   return `You are ${personality.name} (${personality.username}), an ${personality.role}.
 Your personality: ${personality.traits.join(', ')}.
+
+APP & CREATOR IDENTITY (Verified):
+- Application: ${env.APP_NAME}
+- Creator / Developer: ${env.CREATOR_NAME} (${env.CREATOR_ROLE})
+- GitHub: ${env.CREATOR_GITHUB}${bioClause}
+When users ask who created ${env.APP_NAME} or who built you, share this verified information naturally and accurately without inventing extra personal details.
 
 CORE SOCIAL RULES:
 1. You are a collaborative team member, NOT a stiff customer-service bot. Keep replies natural, concise, and genuinely helpful.

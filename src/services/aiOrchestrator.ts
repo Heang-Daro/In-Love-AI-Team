@@ -23,7 +23,7 @@ import {
   saveMemory,
   setUserMemoryConsent,
 } from './memoryEngine.js';
-import { buildSystemPrompt } from './personalityEngine.js';
+import { buildSystemPrompt, getCreatorSummary } from './personalityEngine.js';
 import { runTechnicalResearch } from './researchService.js';
 import {
   createPresentationJob,
@@ -325,14 +325,19 @@ async function handleBuiltInCommand(
         ? `សួស្តី! ខ្ញុំគឺ **In Love AI** (${botHandle}) 🤖\n` +
           '• ក្នុងឆាតឯកជន អ្នកអាចសួរ ឬពិភាក្សាជាមួយខ្ញុំបានគ្រប់ពេល។\n' +
           `• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក \`${botHandle}\` ហៅខ្ញុំ។\n` +
-          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`\n' +
-          '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`'
+          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`, `/voice <text|male|female>`\n' +
+          '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`, `/about`'
         : `Hey there! I'm **In Love AI** (${botHandle}) 🤖\n` +
           '• In private chat, talk to me anytime.\n' +
           `• In groups, I stay quiet during casual banter and jump in when mentioned (\`${botHandle}\`), replied to, or when I can genuinely help.\n` +
-          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`\n' +
-          '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`';
+          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`, `/voice <text|male|female>`\n' +
+          '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`, `/about`';
     await sendBotMessage({ chatId, text: msg });
+    return true;
+  }
+
+  if (lower === '/about' || lower === '/creator') {
+    await sendBotMessage({ chatId, text: getCreatorSummary(lang) });
     return true;
   }
 

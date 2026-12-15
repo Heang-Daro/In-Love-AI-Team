@@ -20,7 +20,7 @@ import {
   isSafeAttachmentUrl,
   isSupportedAttachmentMime,
 } from '../src/services/attachmentService.js';
-import { getDefaultPersonality } from '../src/services/personalityEngine.js';
+import { buildSystemPrompt, getDefaultPersonality } from '../src/services/personalityEngine.js';
 import {
   createPresentationJob,
   generatePptxBuffer,
@@ -254,6 +254,9 @@ test('enforces Group Admin role on group AI settings and uses consistent bot ide
 
   const personality = getDefaultPersonality();
   assert.equal(personality.username, '@in_love_assistance_bot');
+  const sysPrompt = buildSystemPrompt('km');
+  assert.ok(sysPrompt.includes('Heang Daro'));
+  assert.ok(sysPrompt.includes('https://github.com/Heang-Daro'));
 });
 
 test('prevents interrupting human-to-human replies and detects natural-language intents', () => {

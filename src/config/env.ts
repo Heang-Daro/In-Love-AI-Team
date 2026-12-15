@@ -18,6 +18,11 @@ const envSchema = z.object({
   GROUP_COOLDOWN_SECONDS: z.coerce.number().int().min(0).max(600).default(35),
   CONTEXT_WINDOW_MESSAGES: z.coerce.number().int().min(4).max(50).default(18),
   GROUP_ADMIN_USER_IDS: z.string().optional().default(''),
+  APP_NAME: z.string().default('In Love (ChatInLove)'),
+  CREATOR_NAME: z.string().default('Heang Daro'),
+  CREATOR_ROLE: z.string().default('Founder & Lead Developer of In Love'),
+  CREATOR_GITHUB: z.string().default('https://github.com/Heang-Daro'),
+  CREATOR_BIO: z.string().optional().default(''),
 });
 
 export const env = envSchema.parse(process.env);
