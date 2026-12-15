@@ -54,6 +54,27 @@ CREATE TABLE IF NOT EXISTS ai_interactions (
   response_text TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS ai_user_preferences (
+  user_id VARCHAR(64) PRIMARY KEY,
+  preferred_language VARCHAR(16) NOT NULL DEFAULT 'auto',
+  memory_consent BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS ai_memory (
+  id BIGSERIAL PRIMARY KEY,
+  scope_type VARCHAR(16) NOT NULL,
+  scope_id VARCHAR(64) NOT NULL,
+  memory_type VARCHAR(24) NOT NULL DEFAULT 'FACT',
+  content TEXT NOT NULL,
+  source_message_id VARCHAR(64),
+  created_by VARCHAR(64),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_memory_scope
+  ON ai_memory (scope_type, scope_id, created_at DESC);
 `;
 
 export async function ensureAiSchema(): Promise<void> {

@@ -12,6 +12,15 @@ import {
   updateConversationSettings,
 } from './contextStore.js';
 import { detectLanguage, SupportedLang } from './languageDetector.js';
+import {
+  deleteScopedMemory,
+  getUserMemoryConsent,
+  listScopedMemories,
+  MemoryItem,
+  resolveIsolatedMemoryScope,
+  saveMemory,
+  setUserMemoryConsent,
+} from './memoryEngine.js';
 import { buildSystemPrompt } from './personalityEngine.js';
 
 interface GeminiDecisionOutput {
@@ -19,6 +28,7 @@ interface GeminiDecisionOutput {
   intent: string;
   reason: string;
   response: string | null;
+  memoryToSave?: string | null;
 }
 
 const stripFences = (raw: string): string =>
@@ -33,6 +43,8 @@ async function callGeminiOrchestrator(params: {
   isGroup: boolean;
   mustRespond: boolean;
   history: ContextMessage[];
+  memories: MemoryItem[];
+  memoryAllowed: boolean;
   senderName: string;
   userText: string;
 }): Promise<GeminiDecisionOutput> {
@@ -61,9 +73,16 @@ async function callGeminiOrchestrator(params: {
   const transcript = params.history
     .map((m) => `${m.isBot ? 'In Love AI' : m.senderName}: ${m.content}`)
     .join('\n');
+  const memoryBlock = params.memories.length
+    ? params.memories.map((m) => `- [#${m.id} ${m.memoryType}] ${m.content}`).join('\n')
+    : '(none)';
 
   const userPrompt = `CONVERSATION TYPE: ${params.isGroup ? 'GROUP' : 'PRIVATE'}
 STAGE 1 TRIGGER: ${params.mustRespond ? 'MUST_RESPOND (user addressed AI directly or private chat)' : 'EVALUATE_AI (unmentioned group message — stay silent unless you add clear value!)'}
+MEMORY CONSENT: ${params.memoryAllowed ? 'ALLOWED' : 'DISABLED'}
+
+APPROVED SCOPED MEMORIES:
+${memoryBlock}
 
 RECENT CHAT CONTEXT:
 ${transcript || '(none)'}
@@ -76,7 +95,8 @@ Return STRICT JSON ONLY (no markdown fences):
   "decision": "${params.mustRespond ? 'RESPOND | USE_SKILL | ASK_CLARIFICATION' : 'RESPOND | STAY_SILENT'}",
   "intent": "short_snake_case_intent",
   "reason": "brief internal explanation",
-  "response": "string or null (MUST be null when decision is STAY_SILENT)"
+  "response": "string or null (MUST be null when decision is STAY_SILENT)",
+  "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)"
 }`;
 
   const controller = new AbortController();
@@ -127,6 +147,7 @@ Return STRICT JSON ONLY (no markdown fences):
       intent: parsed.intent || 'CONVERSATION',
       reason: parsed.reason || 'Generated response',
       response: parsed.response ? String(parsed.response).trim() : null,
+      memoryToSave: parsed.memoryToSave ? String(parsed.memoryToSave).trim() : null,
     };
   } finally {
     clearTimeout(timeout);
@@ -136,22 +157,95 @@ Return STRICT JSON ONLY (no markdown fences):
 async function handleBuiltInCommand(
   text: string,
   settings: ConversationSettings,
+  senderId: string,
+  messageId: string,
   lang: SupportedLang,
   chatId: string,
 ): Promise<boolean> {
-  const lower = text.trim().toLowerCase();
+  const trimmed = text.trim();
+  const lower = trimmed.toLowerCase();
+  const scope = resolveIsolatedMemoryScope({
+    conversationType: settings.conversationType,
+    conversationId: settings.conversationId,
+    userId: senderId,
+  });
+
   if (lower === '/start' || lower === '/help') {
     const msg =
       lang === 'km'
         ? `សួស្តី! ខ្ញុំគឺ **In Love AI** (@${env.CHATINLOVE_BOT_USERNAME}) 🤖\n` +
           '• ក្នុងឆាតឯកជន អ្នកអាចសួរ ឬពិភាក្សាជាមួយខ្ញុំបានគ្រប់ពេល។\n' +
-          '• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក `@inlove_ai` ហៅខ្ញុំ (បើដកខ្ញុំចេញពី Group ខ្ញុំនឹងឈប់ចូលរួម)។\n' +
-          '• Commands: `/ai mode adaptive` (ឆ្លាតវៃ) ឬ `/ai mode mentions` (ឆ្លើយតែពេលហៅ)'
+          '• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក `@in_love_assistance_bot` ហៅខ្ញុំ (ដកខ្ញុំចេញពី Group ខ្ញុំនឹងឈប់ចូលរួម)។\n' +
+          '• Commands: `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`'
         : `Hey there! I'm **In Love AI** (@${env.CHATINLOVE_BOT_USERNAME}) 🤖\n` +
           '• In private chat, talk to me anytime.\n' +
-          '• In groups, I stay quiet during casual banter and jump in when mentioned (`@inlove_ai`), replied to, or when I can genuinely help.\n' +
-          '• Commands: `/ai mode adaptive` or `/ai mode mentions`';
+          '• In groups, I stay quiet during casual banter and jump in when mentioned (`@in_love_assistance_bot`), replied to, or when I can genuinely help.\n' +
+          '• Commands: `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`';
     await sendBotMessage({ chatId, text: msg });
+    return true;
+  }
+
+  if (lower === '/memory off') {
+    await setUserMemoryConsent(senderId, false);
+    await sendBotMessage({
+      chatId,
+      text: lang === 'km'
+        ? '🔒 បានបិទការចងចាំ (Memory) សម្រាប់គណនីរបស់អ្នក។'
+        : '🔒 Memory saving is now **OFF** for your account.',
+    });
+    return true;
+  }
+
+  if (lower === '/memory on') {
+    await setUserMemoryConsent(senderId, true);
+    await sendBotMessage({
+      chatId,
+      text: lang === 'km'
+        ? '🧠 បានបើកការចងចាំ (Memory) សម្រាប់គណនីរបស់អ្នក។'
+        : '🧠 Memory saving is now **ON** for your account.',
+    });
+    return true;
+  }
+
+  if (lower.startsWith('/remember ')) {
+    const fact = trimmed.slice(10).trim();
+    if (!fact) return false;
+    const saved = await saveMemory({
+      ...scope,
+      memoryType: 'FACT',
+      content: fact,
+      sourceMessageId: messageId,
+      createdBy: senderId,
+    });
+    await sendBotMessage({
+      chatId,
+      text: lang === 'km'
+        ? `🧠 បានចងចាំ (#${saved.id}): "${saved.content}"`
+        : `🧠 Remembered (#${saved.id}): "${saved.content}"`,
+    });
+    return true;
+  }
+
+  if (lower === '/memories') {
+    const items = await listScopedMemories(scope.scopeType, scope.scopeId, 10);
+    const msg = items.length
+      ? items.map((m) => `• #${m.id}: ${m.content}`).join('\n')
+      : lang === 'km'
+        ? 'មិនទាន់មានការចងចាំណាមួយនៅក្នុងឆាតនេះទេ។'
+        : 'No memories stored for this scope yet.';
+    await sendBotMessage({ chatId, text: msg });
+    return true;
+  }
+
+  if (lower.startsWith('/forget ')) {
+    const id = Number.parseInt(trimmed.slice(8).trim(), 10);
+    const deleted = Number.isFinite(id) ? await deleteScopedMemory(id, scope.scopeType, scope.scopeId) : false;
+    await sendBotMessage({
+      chatId,
+      text: deleted
+        ? (lang === 'km' ? `🗑️ បានលុបការចងចាំ #${id} រួចរាល់។` : `🗑️ Forgot memory #${id}.`)
+        : (lang === 'km' ? 'រកមិនឃើញលេខសម្គាល់ការចងចាំនោះទេ។' : 'Memory ID not found in this scope.'),
+    });
     return true;
   }
 
@@ -212,8 +306,8 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
 
     const lang = detectLanguage(text);
 
-    // Built-in slash commands (/start, /help, /ai mode ...)
-    if (text.startsWith('/') && (await handleBuiltInCommand(text, settings, lang, chatId))) {
+    // Built-in slash commands (/start, /help, /ai mode ..., /remember, /memories, /forget, /memory)
+    if (text.startsWith('/') && (await handleBuiltInCommand(text, settings, senderId, msg.messageId, lang, chatId))) {
       await updateConversationSettings(conversationId, { lastBotReplyAt: new Date() });
       await markEventStatus(payload.updateId, 'PROCESSED');
       return;
@@ -242,13 +336,24 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       return;
     }
 
-    // 3. Load recent conversation context & run Stage 2 AI Orchestrator
+    // 3. Load recent conversation context & isolated scoped memories
+    const scope = resolveIsolatedMemoryScope({
+      conversationType: convType,
+      conversationId,
+      userId: senderId,
+    });
+    const memoryAllowed = await getUserMemoryConsent(senderId);
+    const memories = memoryAllowed
+      ? await listScopedMemories(scope.scopeType, scope.scopeId, 10)
+      : [];
     const history = await getRecentContextMessages(conversationId, env.CONTEXT_WINDOW_MESSAGES);
     const aiOut = await callGeminiOrchestrator({
       lang,
       isGroup: convType === 'GROUP',
       mustRespond: stage1.action === 'MUST_RESPOND',
       history,
+      memories,
+      memoryAllowed,
       senderName: msg.sender.name || 'Friend',
       userText: text,
     });
@@ -269,6 +374,15 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
 
     // 4. Send reply via ChatInLove Bot Gateway & record bot turn in context
     await sendBotMessage({ chatId, text: aiOut.response });
+    if (memoryAllowed && aiOut.memoryToSave) {
+      await saveMemory({
+        ...scope,
+        memoryType: 'FACT',
+        content: aiOut.memoryToSave,
+        sourceMessageId: msg.messageId,
+        createdBy: senderId,
+      });
+    }
     await appendContextMessage(conversationId, {
       messageId: `bot_${payload.updateId}`,
       senderId: env.CHATINLOVE_BOT_USER_ID || 'inlove_ai',
