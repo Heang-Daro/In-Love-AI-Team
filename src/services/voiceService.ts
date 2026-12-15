@@ -1,8 +1,41 @@
 import { env } from '../config/env.js';
 import type { ChatInLoveWebhookPayload } from '../types/webhook.js';
 
+export type VoiceGender = 'female' | 'male';
+
+const voiceGenderByScope = new Map<string, VoiceGender>();
+
 const VOICE_REQUEST_PATTERN =
-  /(?:reply\s+(?:with|in)\s+voice|send\s+(?:a\s+)?voice|speak\s+to\s+me|voice\s+note|ឆ្លើយជាសំឡេង|និយាយជាសំឡេង|ផ្ញើសំឡេង|សារសំឡេង)/i;
+  /(?:reply\s+(?:with|in)\s+voice|send\s+(?:a\s+)?voice|speak\s+to\s+me|voice\s+note|ឆ្លើយជាសំឡេង|និយាយជាសំឡេង|ផ្ញើសំឡេង|សារសំឡេង|សំឡេងប្រុស|សំឡេងស្រី|voice\s*ប្រុស|voice\s*ស្រី|male\s+voice|female\s+voice)/i;
+
+const MALE_VOICE_HINT = /(?:សំឡេង\s*ប្រុស|voice\s*ប្រុស|^\s*ប្រុស\s*$|\b(?:male|man|boy)\b)/i;
+const FEMALE_VOICE_HINT = /(?:សំឡេង\s*ស្រី|voice\s*ស្រី|^\s*ស្រី\s*$|\b(?:female|woman|girl)\b)/i;
+
+export function setVoiceGender(scopeId: string, gender: VoiceGender): void {
+  voiceGenderByScope.set(scopeId, gender);
+}
+
+export function getVoiceGender(scopeId: string): VoiceGender {
+  return voiceGenderByScope.get(scopeId) || env.GEMINI_TTS_DEFAULT_GENDER;
+}
+
+export function detectRequestedVoiceGender(text?: string | null): VoiceGender | null {
+  const clean = (text || '').trim();
+  if (!clean) return null;
+  if (MALE_VOICE_HINT.test(clean)) return 'male';
+  if (FEMALE_VOICE_HINT.test(clean)) return 'female';
+  return null;
+}
+
+export function resolveTtsVoice(scopeId: string, text?: string | null): {
+  gender: VoiceGender;
+  voiceId: string;
+} {
+  const requested = detectRequestedVoiceGender(text);
+  const gender = requested || getVoiceGender(scopeId);
+  const voiceId = gender === 'male' ? env.GEMINI_TTS_VOICE_MALE : env.GEMINI_TTS_VOICE_FEMALE;
+  return { gender, voiceId };
+}
 
 export function isIncomingVoiceMessage(msg: ChatInLoveWebhookPayload['message']): boolean {
   const type = (msg.messageType || '').trim().toUpperCase();
@@ -28,6 +61,7 @@ export function shouldReplyWithVoice(
 /**
  * Generates spoken WAV audio from text using Gemini 3.8 TTS (`gemini-3.8-flash-tts`)
  * via the Interactions API (`POST /v1beta/interactions`).
+ * Supports prebuilt voices (`Kore` female, `Puck` male) and custom replicated `voice_...` IDs.
  * Returns null gracefully if `GEMINI_API_KEY` is missing or TTS fails.
  */
 export async function synthesizeSpeechWav(
@@ -74,7 +108,7 @@ export async function synthesizeSpeechWav(
         ],
         response_format: { type: 'audio' },
         generation_config: {
-          speech_config: [{ voice: options?.voice || 'Kore' }],
+          speech_config: [{ voice: options?.voice || env.GEMINI_TTS_VOICE_FEMALE }],
         },
       }),
     });

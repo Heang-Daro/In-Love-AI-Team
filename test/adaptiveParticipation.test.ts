@@ -29,6 +29,8 @@ import {
 import { runTechnicalResearch } from '../src/services/researchService.js';
 import {
   isIncomingVoiceMessage,
+  resolveTtsVoice,
+  setVoiceGender,
   shouldReplyWithVoice,
 } from '../src/services/voiceService.js';
 import {
@@ -424,4 +426,9 @@ test('supports audio/voice MIME types and detects voice conversation triggers', 
     cooldownSeconds: 35,
   });
   assert.equal(groupVoiceRes.action, 'EVALUATE_AI');
+
+  assert.equal(resolveTtsVoice('conv_voice_1').voiceId, 'Kore');
+  setVoiceGender('conv_voice_1', 'male');
+  assert.equal(resolveTtsVoice('conv_voice_1').voiceId, 'Puck');
+  assert.equal(resolveTtsVoice('conv_voice_1', 'សូមឆ្លើយជាសំឡេងស្រី').voiceId, 'Kore');
 });

@@ -41,7 +41,10 @@ import {
   updateTaskMemberStatus,
 } from './taskService.js';
 import {
+  detectRequestedVoiceGender,
   isIncomingVoiceMessage,
+  resolveTtsVoice,
+  setVoiceGender,
   shouldReplyWithVoice,
   synthesizeSpeechWav,
 } from './voiceService.js';
@@ -67,9 +70,10 @@ async function sendTextOrVoiceReply(params: {
   chatId: string;
   text: string;
   preferVoice: boolean;
+  voiceId?: string;
 }): Promise<void> {
   if (params.preferVoice) {
-    const audioBuf = await synthesizeSpeechWav(params.text);
+    const audioBuf = await synthesizeSpeechWav(params.text, { voice: params.voiceId });
     if (audioBuf) {
       await sendBotMedia({
         chatId: params.chatId,
@@ -549,18 +553,43 @@ async function handleBuiltInCommand(
   }
 
   if (lower.startsWith('/voice')) {
-    const speechText = trimmed.slice(6).trim();
-    if (!speechText) {
+    const speechArg = trimmed.slice(6).trim();
+    if (!speechArg) {
       await sendBotMessage({
         chatId,
         text: lang === 'km'
-          ? 'សូមបញ្ចូលអត្ថបទដែលចង់ឱ្យខ្ញុំនិយាយ! ឧទាហរណ៍៖ `/voice សួស្តីអ្នកទាំងអស់គ្នា`'
-          : 'Please provide text to speak! Example: `/voice Hello everyone, ready for standup?`',
+          ? '🎙️ ប្រើ `/voice male` (សំឡេងប្រុស), `/voice female` (សំឡេងស្រី), ឬ `/voice <អត្ថបទ>` ដើម្បីឱ្យខ្ញុំនិយាយ!'
+          : '🎙️ Use `/voice male`, `/voice female`, or `/voice <text>` to speak!',
       });
       return true;
     }
+
+    if (/^(male|ប្រុស)$/i.test(speechArg)) {
+      setVoiceGender(settings.conversationId, 'male');
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? `✅ បានប្តូរទៅ **សំឡេងប្រុស** (${env.GEMINI_TTS_VOICE_MALE}) សម្រាប់ការឆ្លើយតបជាសំឡេង!`
+          : `✅ Switched to **Male voice** (${env.GEMINI_TTS_VOICE_MALE}) for voice replies!`,
+      });
+      return true;
+    }
+
+    if (/^(female|ស្រី)$/i.test(speechArg)) {
+      setVoiceGender(settings.conversationId, 'female');
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? `✅ បានប្តូរទៅ **សំឡេងស្រី** (${env.GEMINI_TTS_VOICE_FEMALE}) សម្រាប់ការឆ្លើយតបជាសំឡេង!`
+          : `✅ Switched to **Female voice** (${env.GEMINI_TTS_VOICE_FEMALE}) for voice replies!`,
+      });
+      return true;
+    }
+
+    const { voiceId } = resolveTtsVoice(settings.conversationId, speechArg);
+    const cleanSpeech = speechArg.replace(/^(?:male|female|ប្រុស|ស្រី)\s+/i, '').trim() || speechArg;
     void sendBotChatAction({ chatId, action: 'RECORD_VOICE' });
-    const audioBuf = await synthesizeSpeechWav(speechText);
+    const audioBuf = await synthesizeSpeechWav(cleanSpeech, { voice: voiceId });
     if (audioBuf) {
       await sendBotMedia({
         chatId,
@@ -568,10 +597,9 @@ async function handleBuiltInCommand(
         fileName: 'inlove-ai-voice.wav',
         mimeType: 'audio/wav',
         messageType: 'VOICE',
-        caption: speechText,
       });
     } else {
-      await sendBotMessage({ chatId, text: speechText });
+      await sendBotMessage({ chatId, text: cleanSpeech });
     }
     return true;
   }
@@ -786,6 +814,11 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
 
     // Broadcast typing / voice-recording indicator immediately when responding directly
     const wantsVoiceReply = shouldReplyWithVoice(msg, text);
+    const requestedGender = detectRequestedVoiceGender(text);
+    if (requestedGender) {
+      setVoiceGender(conversationId, requestedGender);
+    }
+    const activeVoice = resolveTtsVoice(conversationId, text);
     if (stage1.action === 'MUST_RESPOND') {
       void sendBotChatAction({
         chatId,
@@ -821,7 +854,12 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         await markEventStatus(payload.updateId, 'SILENT');
         return;
       }
-      await sendTextOrVoiceReply({ chatId, text: analysis, preferVoice: wantsVoiceReply });
+      await sendTextOrVoiceReply({
+        chatId,
+        text: analysis,
+        preferVoice: wantsVoiceReply,
+        voiceId: activeVoice.voiceId,
+      });
       await appendContextMessage(conversationId, {
         messageId: `bot_${payload.updateId}`,
         senderId: env.CHATINLOVE_BOT_USER_ID || env.CHATINLOVE_BOT_USERNAME,
@@ -934,7 +972,12 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       sentBotText = report.markdown;
       await sendBotMessage({ chatId, text: sentBotText });
     } else if (sentBotText) {
-      await sendTextOrVoiceReply({ chatId, text: sentBotText, preferVoice: wantsVoiceReply });
+      await sendTextOrVoiceReply({
+        chatId,
+        text: sentBotText,
+        preferVoice: wantsVoiceReply,
+        voiceId: activeVoice.voiceId,
+      });
     }
     if (memoryAllowed && aiOut.memoryToSave) {
       await saveMemory({
