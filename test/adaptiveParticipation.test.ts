@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { env } from '../src/config/env.js';
 import { evaluateStage1Participation } from '../src/services/adaptiveParticipation.js';
-import { isGroupSettingsAdmin } from '../src/services/aiOrchestrator.js';
+import { isGroupSettingsAdmin, processIncomingWebhook } from '../src/services/aiOrchestrator.js';
+import {
+  analyzeConversationContext,
+  detectNaturalSkillHint,
+} from '../src/services/conversationIntelligence.js';
 import { detectLanguage } from '../src/services/languageDetector.js';
 import {
   deleteScopedMemory,
@@ -242,4 +247,130 @@ test('enforces Group Admin role on group AI settings and uses consistent bot ide
 
   const personality = getDefaultPersonality();
   assert.equal(personality.username, '@in_love_assistance_bot');
+});
+
+test('prevents interrupting human-to-human replies and detects natural-language intents', () => {
+  const history = [
+    {
+      messageId: 'm_alice_1',
+      senderId: 'u_alice',
+      senderName: 'Alice',
+      isBot: false,
+      content: 'Hey Bob, are we meeting at 3pm?',
+      sentAt: new Date(Date.now() - 20_000),
+    },
+  ];
+
+  const humanReplyPayload: ChatInLoveWebhookPayload = {
+    updateId: 'upd_h2h_1',
+    message: {
+      messageId: 'm_bob_1',
+      chatId: 'conv_1',
+      conversationId: 'conv_1',
+      conversationType: 'GROUP',
+      sender: { id: 'u_bob', name: 'Bob' },
+      text: 'Yes Alice, see you in room 2!',
+      replyToMessageId: 'm_alice_1',
+      replyToSenderId: 'u_alice',
+    },
+  };
+
+  const analysis = analyzeConversationContext({
+    payload: humanReplyPayload,
+    history,
+    settings: baseSettings,
+    botUserId: 'bot_1',
+    botUsername: 'in_love_assistance_bot',
+  });
+  assert.equal(analysis.detectedIntent, 'HUMAN_TO_HUMAN');
+  assert.equal(analysis.groupNeed, 'PREVENT_INTERRUPTION');
+  assert.equal(analysis.referencedMessage?.messageId, 'm_alice_1');
+
+  const stage1 = evaluateStage1Participation({
+    payload: humanReplyPayload,
+    settings: baseSettings,
+    botUserId: 'bot_1',
+    botUsername: 'in_love_assistance_bot',
+    cooldownSeconds: 35,
+    history,
+  });
+  assert.equal(stage1.action, 'STAY_SILENT');
+
+  assert.equal(detectNaturalSkillHint('Create a presentation about Mobile Growth').hint, 'CREATE_PRESENTATION');
+  assert.equal(detectNaturalSkillHint('ជួយបង្កើត slide អំពី ផែនការទីផ្សារ').hint, 'CREATE_PRESENTATION');
+  assert.equal(detectNaturalSkillHint('Create a task: Fix login redirect').hint, 'CREATE_TASK');
+  assert.equal(detectNaturalSkillHint('Can you summarize our discussion?').hint, 'SUMMARIZE');
+});
+
+test('integration: processIncomingWebhook handles natural-language flows and suppresses interruptions', async () => {
+  const sentCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const originalFetch = globalThis.fetch;
+  const originalToken = env.CHATINLOVE_BOT_TOKEN;
+  const originalGeminiKey = env.GEMINI_API_KEY;
+  env.CHATINLOVE_BOT_TOKEN = 'test_bot_token';
+  env.GEMINI_API_KEY = '';
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+    sentCalls.push({ url, body: JSON.parse(rawBody) as Record<string, unknown> });
+    return new Response(JSON.stringify({ id: 'msg_bot_1' }), {
+      status: 201,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    // 1. Human-to-human reply in group should stay silent (0 Bot API calls)
+    await processIncomingWebhook({
+      updateId: 'int_upd_silent_1',
+      message: {
+        messageId: 'int_msg_1',
+        chatId: 'group_int_1',
+        conversationId: 'group_int_1',
+        conversationType: 'GROUP',
+        sender: { id: 'u_bob', name: 'Bob' },
+        text: 'Sure, let us grab coffee after standup!',
+        replyToMessageId: 'm_prev',
+        replyToSenderId: 'u_alice',
+      },
+    });
+    assert.equal(sentCalls.length, 0);
+
+    // 2. Natural-language presentation request in private chat without slash command
+    await processIncomingWebhook({
+      updateId: 'int_upd_slides_1',
+      message: {
+        messageId: 'int_msg_2',
+        chatId: 'priv_int_1',
+        conversationId: 'priv_int_1',
+        conversationType: 'PRIVATE',
+        sender: { id: 'u_alice', name: 'Alice' },
+        text: 'Create a presentation about Mobile Growth',
+      },
+    });
+    assert.equal(sentCalls.length, 1);
+    assert.ok(sentCalls[0]?.url.endsWith('/api/bot-api/sendMessage'));
+    assert.ok(String(sentCalls[0]?.body.text).includes('Mobile Growth'));
+    assert.ok(Array.isArray(sentCalls[0]?.body.buttons));
+
+    // 3. Natural-language task request in private chat without slash command
+    await processIncomingWebhook({
+      updateId: 'int_upd_task_1',
+      message: {
+        messageId: 'int_msg_3',
+        chatId: 'priv_int_1',
+        conversationId: 'priv_int_1',
+        conversationType: 'PRIVATE',
+        sender: { id: 'u_alice', name: 'Alice' },
+        text: 'Create a task: Fix login redirect',
+      },
+    });
+    assert.equal(sentCalls.length, 2);
+    assert.ok(sentCalls[1]?.url.endsWith('/api/bot-api/sendMessage'));
+    assert.ok(String(sentCalls[1]?.body.text).includes('Fix login redirect'));
+  } finally {
+    env.CHATINLOVE_BOT_TOKEN = originalToken;
+    env.GEMINI_API_KEY = originalGeminiKey;
+    globalThis.fetch = originalFetch;
+  }
 });

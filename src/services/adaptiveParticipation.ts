@@ -1,8 +1,10 @@
-import { ChatInLoveWebhookPayload, ConversationSettings } from '../types/webhook.js';
+import { ChatInLoveWebhookPayload, ContextMessage, ConversationSettings } from '../types/webhook.js';
+import { analyzeConversationContext, ConversationContextAnalysis } from './conversationIntelligence.js';
 
 export interface Stage1Result {
   action: 'MUST_RESPOND' | 'EVALUATE_AI' | 'STAY_SILENT';
   reason: string;
+  analysis?: ConversationContextAnalysis;
 }
 
 const HELP_OR_QUESTION_PATTERN =
@@ -13,7 +15,8 @@ const TRIVIAL_CHATTER_PATTERN =
 
 /**
  * Stage 1 Deterministic Filter (0ms, $0 LLM cost):
- * Filters out trivial group chatter, enforces cooldowns, and catches explicit mentions/replies.
+ * Uses conversation context & intent analysis to prevent unnecessary interruptions,
+ * enforce group cooldowns, and catch explicit mentions, replies, and natural needs.
  */
 export function evaluateStage1Participation(params: {
   payload: ChatInLoveWebhookPayload;
@@ -21,9 +24,10 @@ export function evaluateStage1Participation(params: {
   botUserId: string;
   botUsername: string;
   cooldownSeconds: number;
+  history?: ContextMessage[];
   now?: Date;
 }): Stage1Result {
-  const { payload, settings, botUserId, botUsername, cooldownSeconds, now = new Date() } = params;
+  const { payload, settings, botUserId, botUsername, cooldownSeconds, history = [], now = new Date() } = params;
   const msg = payload.message;
   const text = (msg.text || '').trim();
   const isGroup = (msg.conversationType || settings.conversationType) === 'GROUP';
@@ -36,49 +40,66 @@ export function evaluateStage1Participation(params: {
     return { action: 'STAY_SILENT', reason: 'AI is disabled in this conversation' };
   }
 
+  const analysis = analyzeConversationContext({
+    payload,
+    history,
+    settings,
+    botUserId,
+    botUsername,
+    now,
+  });
+
   if (!isGroup) {
-    return { action: 'MUST_RESPOND', reason: 'Private conversation directly with AI' };
+    return { action: 'MUST_RESPOND', reason: 'Private conversation directly with AI', analysis };
   }
 
   // Direct reply to a message sent by this AI bot
-  if (botUserId && msg.replyToSenderId && msg.replyToSenderId === botUserId) {
-    return { action: 'MUST_RESPOND', reason: 'Direct reply to AI message' };
+  if (analysis.isReplyToBot) {
+    return { action: 'MUST_RESPOND', reason: 'Direct reply to AI message', analysis };
   }
 
-  // Explicit @mention or name call (avoiding false positives on empty text)
-  const cleanUsername = botUsername.replace(/^@/, '').toLowerCase();
-  const lowerText = text.toLowerCase();
-  if (
-    (cleanUsername && (lowerText.includes(`@${cleanUsername}`) || lowerText.startsWith(cleanUsername))) ||
-    /\b(in\s*love\s*ai|inlove\s*ai)\b/i.test(text)
-  ) {
-    return { action: 'MUST_RESPOND', reason: 'Explicitly mentioned AI' };
+  // Explicit @mention or name call
+  if (analysis.isDirectMention) {
+    return { action: 'MUST_RESPOND', reason: 'Explicitly mentioned AI', analysis };
   }
 
-  // Slash command directed at AI
+  // Slash command or inline callback directed at AI
   if (text.startsWith('/') || Boolean(msg.callbackData)) {
-    return { action: 'MUST_RESPOND', reason: 'Explicit command or callback' };
+    return { action: 'MUST_RESPOND', reason: 'Explicit command or callback', analysis };
   }
 
   if (!settings.adaptiveMode) {
-    return { action: 'STAY_SILENT', reason: 'Group is in mentions-only mode' };
+    return { action: 'STAY_SILENT', reason: 'Group is in mentions-only mode', analysis };
+  }
+
+  // Prevent interrupting human-to-human replies unless AI was explicitly mentioned
+  if (analysis.isReplyToOtherHuman) {
+    return { action: 'STAY_SILENT', reason: 'Human-to-human reply — preventing unnecessary interruption', analysis };
   }
 
   if (!text || TRIVIAL_CHATTER_PATTERN.test(text)) {
-    return { action: 'STAY_SILENT', reason: 'Trivial casual chatter' };
+    return { action: 'STAY_SILENT', reason: 'Trivial casual chatter', analysis };
   }
 
   // Cooldown guard for unmentioned group messages
   if (settings.lastBotReplyAt && cooldownSeconds > 0) {
     const elapsedSec = (now.getTime() - settings.lastBotReplyAt.getTime()) / 1000;
     if (elapsedSec < cooldownSeconds) {
-      return { action: 'STAY_SILENT', reason: `Group cooldown active (${Math.ceil(cooldownSeconds - elapsedSec)}s left)` };
+      return {
+        action: 'STAY_SILENT',
+        reason: `Group cooldown active (${Math.ceil(cooldownSeconds - elapsedSec)}s left)`,
+        analysis,
+      };
     }
   }
 
-  if (HELP_OR_QUESTION_PATTERN.test(text) || text.length >= 25) {
-    return { action: 'EVALUATE_AI', reason: 'Potential question, problem, or meaningful group discussion' };
+  if (analysis.groupNeed === 'OFFER_HELP' || HELP_OR_QUESTION_PATTERN.test(text) || text.length >= 25) {
+    return {
+      action: 'EVALUATE_AI',
+      reason: `Conversation intelligence detected ${analysis.detectedIntent}`,
+      analysis,
+    };
   }
 
-  return { action: 'STAY_SILENT', reason: 'Short message without trigger' };
+  return { action: 'STAY_SILENT', reason: 'Short message without trigger', analysis };
 }

@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
 import { AiDecisionType, ChatInLoveWebhookPayload, ContextMessage, ConversationSettings } from '../types/webhook.js';
 import { evaluateStage1Participation } from './adaptiveParticipation.js';
+import { analyzeConversationContext, ConversationContextAnalysis } from './conversationIntelligence.js';
 import { analyzeAttachment } from './attachmentService.js';
 import { sendBotMedia, sendBotMessage } from './botGatewayClient.js';
 import {
@@ -66,6 +67,7 @@ async function callGeminiOrchestrator(params: {
   memoryAllowed: boolean;
   senderName: string;
   userText: string;
+  analysis?: ConversationContextAnalysis;
 }): Promise<GeminiDecisionOutput> {
   if (!env.GEMINI_API_KEY) {
     if (!params.mustRespond) {
@@ -76,6 +78,55 @@ async function callGeminiOrchestrator(params: {
         response: null,
       };
     }
+
+    const hint = params.analysis?.naturalSkillHint;
+    const topicOrTitle = params.analysis?.extractedTopicOrTitle || params.userText;
+    if (hint === 'CREATE_PRESENTATION' && topicOrTitle) {
+      return {
+        decision: 'USE_SKILL',
+        intent: 'PRESENTATION_REQUEST',
+        reason: 'Natural-language presentation request without slash command',
+        response: null,
+        skillName: 'CREATE_PRESENTATION',
+        skillArgs: { topic: topicOrTitle },
+      };
+    }
+    if (hint === 'CREATE_TASK' && topicOrTitle) {
+      return {
+        decision: 'USE_SKILL',
+        intent: 'TASK_PLANNING',
+        reason: 'Natural-language task request without slash command',
+        response: null,
+        skillName: 'CREATE_TASK',
+        skillArgs: { title: topicOrTitle },
+      };
+    }
+    if (hint === 'RESEARCH' && topicOrTitle) {
+      return {
+        decision: 'USE_SKILL',
+        intent: 'RESEARCH_REQUEST',
+        reason: 'Natural-language research request without slash command',
+        response: null,
+        skillName: 'RESEARCH',
+        skillArgs: { topic: topicOrTitle },
+      };
+    }
+    if (hint === 'SUMMARIZE' && params.history.length > 0) {
+      const bullets = params.history
+        .slice(-6)
+        .map((m) => `• **${m.senderName}**: ${m.content.slice(0, 120)}`)
+        .join('\n');
+      return {
+        decision: 'RESPOND',
+        intent: 'SUMMARIZATION',
+        reason: 'Natural-language summary request without slash command',
+        response:
+          params.lang === 'km'
+            ? `📝 **សង្ខេបការពិភាក្សាថ្មីៗ៖**\n${bullets}`
+            : `📝 **Recent Conversation Summary:**\n${bullets}`,
+      };
+    }
+
     const reply =
       params.lang === 'km'
         ? `សួស្តី ${params.senderName}! ខ្ញុំគឺ In Love AI (@${env.CHATINLOVE_BOT_USERNAME})។ បច្ចុប្បន្ន GEMINI_API_KEY មិនទាន់បានកំណត់នៅលើ Server នៅឡើយទេ — សូមដាក់ key ដើម្បីឱ្យខ្ញុំជួយវិភាគ និងសហការជាមួយក្រុមអ្នកបានពេញលេញ!`
@@ -95,11 +146,24 @@ async function callGeminiOrchestrator(params: {
   const memoryBlock = params.memories.length
     ? params.memories.map((m) => `- [#${m.id} ${m.memoryType}] ${m.content}`).join('\n')
     : '(none)';
+  const analysisBlock = params.analysis
+    ? [
+        `PARTICIPANTS IN THREAD: ${params.analysis.participants.join(', ') || params.senderName}`,
+        `DETECTED INTENT: ${params.analysis.detectedIntent}`,
+        `GROUP NEED: ${params.analysis.groupNeed}`,
+        `NATURAL SKILL HINT: ${params.analysis.naturalSkillHint || 'NONE'}`,
+        params.analysis.referencedMessage
+          ? `REPLIED-TO MESSAGE (${params.analysis.referencedMessage.senderName}): "${params.analysis.referencedMessage.content}"`
+          : null,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
 
   const userPrompt = `CONVERSATION TYPE: ${params.isGroup ? 'GROUP' : 'PRIVATE'}
 STAGE 1 TRIGGER: ${params.mustRespond ? 'MUST_RESPOND (user addressed AI directly or private chat)' : 'EVALUATE_AI (unmentioned group message — stay silent unless you add clear value!)'}
 MEMORY CONSENT: ${params.memoryAllowed ? 'ALLOWED' : 'DISABLED'}
-
+${analysisBlock ? `\nCONVERSATION INTELLIGENCE:\n${analysisBlock}\n` : ''}
 APPROVED SCOPED MEMORIES:
 ${memoryBlock}
 
@@ -628,13 +692,15 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       return;
     }
 
-    // 2. Stage 1 Deterministic Filter
+    // 2. Load recent conversation context & run Stage 1 Conversation Intelligence filter
+    const history = await getRecentContextMessages(conversationId, env.CONTEXT_WINDOW_MESSAGES);
     const stage1 = evaluateStage1Participation({
       payload,
       settings,
       botUserId: env.CHATINLOVE_BOT_USER_ID,
       botUsername: env.CHATINLOVE_BOT_USERNAME,
       cooldownSeconds: env.GROUP_COOLDOWN_SECONDS,
+      history,
     });
 
     if (stage1.action === 'STAY_SILENT') {
@@ -643,7 +709,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         userId: senderId,
         inputMessageId: msg.messageId,
         decision: 'STAY_SILENT',
-        intent: 'STAGE1_FILTER',
+        intent: stage1.analysis?.detectedIntent || 'STAGE1_FILTER',
         reason: stage1.reason,
         responseText: null,
       });
@@ -694,7 +760,15 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
     const memories = memoryAllowed
       ? await listScopedMemories(scope.scopeType, scope.scopeId, 10)
       : [];
-    const history = await getRecentContextMessages(conversationId, env.CONTEXT_WINDOW_MESSAGES);
+    const analysis =
+      stage1.analysis ||
+      analyzeConversationContext({
+        payload,
+        history,
+        settings,
+        botUserId: env.CHATINLOVE_BOT_USER_ID,
+        botUsername: env.CHATINLOVE_BOT_USERNAME,
+      });
     const aiOut = await callGeminiOrchestrator({
       lang,
       isGroup: convType === 'GROUP',
@@ -704,9 +778,10 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       memoryAllowed,
       senderName: msg.sender.name || 'Friend',
       userText: text,
+      analysis,
     });
 
-    if (aiOut.decision === 'STAY_SILENT' || !aiOut.response) {
+    if (aiOut.decision === 'STAY_SILENT' || (aiOut.decision !== 'USE_SKILL' && !aiOut.response)) {
       await logAiInteraction({
         conversationId,
         userId: senderId,
@@ -721,6 +796,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
     }
 
     // 4. Execute skill if requested, or send reply via ChatInLove Bot Gateway
+    let sentBotText = aiOut.response || '';
     if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'CREATE_PRESENTATION' && aiOut.skillArgs?.topic) {
       const job = await createPresentationJob({
         conversationId,
@@ -728,9 +804,10 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         topic: aiOut.skillArgs.topic,
         lang,
       });
+      sentBotText = formatOutlineMessage(job);
       await sendBotMessage({
         chatId,
-        text: formatOutlineMessage(job),
+        text: sentBotText,
         buttons: [
           [
             { text: '✅ Generate .pptx', callbackData: `slides:approve:${job.id}` },
@@ -744,11 +821,12 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         title: aiOut.skillArgs.title,
         createdBy: senderId,
       });
+      sentBotText = lang === 'km'
+        ? `📌 **សំណើការងារថ្មី:** ${task.title}\nតើអ្នកណាអាចទទួលធ្វើការងារនេះបាន?`
+        : `📌 **Proposed Task:** ${task.title}\nWho would like to take this on?`;
       await sendBotMessage({
         chatId,
-        text: lang === 'km'
-          ? `📌 **សំណើការងារថ្មី:** ${task.title}\nតើអ្នកណាអាចទទួលធ្វើការងារនេះបាន?`
-          : `📌 **Proposed Task:** ${task.title}\nWho would like to take this on?`,
+        text: sentBotText,
         buttons: [
           [
             { text: lang === 'km' ? '✅ ទទួលធ្វើ' : '✅ Accept', callbackData: `task:accept:${task.id}` },
@@ -758,9 +836,10 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       });
     } else if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'RESEARCH' && aiOut.skillArgs?.topic) {
       const report = await runTechnicalResearch(aiOut.skillArgs.topic, lang);
-      await sendBotMessage({ chatId, text: report.markdown });
-    } else {
-      await sendBotMessage({ chatId, text: aiOut.response });
+      sentBotText = report.markdown;
+      await sendBotMessage({ chatId, text: sentBotText });
+    } else if (sentBotText) {
+      await sendBotMessage({ chatId, text: sentBotText });
     }
     if (memoryAllowed && aiOut.memoryToSave) {
       await saveMemory({
@@ -776,7 +855,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       senderId: env.CHATINLOVE_BOT_USER_ID || env.CHATINLOVE_BOT_USERNAME,
       senderName: 'In Love AI',
       isBot: true,
-      content: aiOut.response,
+      content: sentBotText,
       sentAt: new Date(),
     });
     await updateConversationSettings(conversationId, { lastBotReplyAt: new Date() });
@@ -787,7 +866,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       decision: aiOut.decision,
       intent: aiOut.intent,
       reason: aiOut.reason,
-      responseText: aiOut.response,
+      responseText: sentBotText,
     });
     await markEventStatus(payload.updateId, 'PROCESSED');
   } catch (err) {
