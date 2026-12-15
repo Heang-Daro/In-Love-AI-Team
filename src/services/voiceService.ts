@@ -77,78 +77,83 @@ export async function synthesizeSpeechWav(
     return null;
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25_000);
-  try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        model: 'gemini-3.8-flash-tts',
-        input: [
-          {
-            type: 'user_input',
-            content: [
-              {
-                type: 'text',
-                text: cleanText,
-                annotations: [
-                  {
-                    type: 'speech_metadata',
-                    style: options?.style || 'warm, clear, and friendly',
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [{ voice: options?.voice || env.GEMINI_TTS_VOICE_FEMALE }],
+  const ttsModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+  for (const model of ttsModels) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25_000);
+    try {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': env.GEMINI_API_KEY,
         },
-      }),
-    });
+        body: JSON.stringify({
+          model,
+          input: [
+            {
+              type: 'user_input',
+              content: [
+                {
+                  type: 'text',
+                  text: cleanText,
+                  annotations: [
+                    {
+                      type: 'speech_metadata',
+                      style: options?.style || 'warm, clear, and friendly',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [{ voice: options?.voice || env.GEMINI_TTS_VOICE_FEMALE }],
+          },
+        }),
+      });
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      console.warn(`[VoiceService] Gemini TTS failed (${res.status}): ${errText.slice(0, 200)}`);
-      return null;
-    }
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        console.warn(`[VoiceService] ${model} failed (${res.status}): ${errText.slice(0, 200)}`);
+        if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
+          continue;
+        }
+        return null;
+      }
 
-    const data = (await res.json()) as {
-      output_audio?: { data?: string };
-      steps?: Array<{
-        type?: string;
-        content?: Array<{ type?: string; data?: string }>;
-      }>;
-    };
+      const data = (await res.json()) as {
+        output_audio?: { data?: string };
+        steps?: Array<{
+          type?: string;
+          content?: Array<{ type?: string; data?: string }>;
+        }>;
+      };
 
-    let base64Audio = data.output_audio?.data;
-    if (!base64Audio && Array.isArray(data.steps)) {
-      for (let i = data.steps.length - 1; i >= 0; i -= 1) {
-        const step = data.steps[i];
-        if (step.type === 'model_output' && Array.isArray(step.content)) {
-          const audioBlock = step.content.find((c) => c.type === 'audio' && c.data);
-          if (audioBlock?.data) {
-            base64Audio = audioBlock.data;
-            break;
+      let base64Audio = data.output_audio?.data;
+      if (!base64Audio && Array.isArray(data.steps)) {
+        for (let i = data.steps.length - 1; i >= 0; i -= 1) {
+          const step = data.steps[i];
+          if (step.type === 'model_output' && Array.isArray(step.content)) {
+            const audioBlock = step.content.find((c) => c.type === 'audio' && c.data);
+            if (audioBlock?.data) {
+              base64Audio = audioBlock.data;
+              break;
+            }
           }
         }
       }
-    }
 
-    if (!base64Audio) {
-      return null;
+      if (base64Audio) {
+        return Buffer.from(base64Audio, 'base64');
+      }
+    } catch {
+      // try next fallback model
+    } finally {
+      clearTimeout(timeout);
     }
-
-    return Buffer.from(base64Audio, 'base64');
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
   }
+  return null;
 }
