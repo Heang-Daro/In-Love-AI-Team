@@ -3,7 +3,7 @@ import { AiDecisionType, ChatInLoveWebhookPayload, ContextMessage, ConversationS
 import { evaluateStage1Participation } from './adaptiveParticipation.js';
 import { analyzeConversationContext, ConversationContextAnalysis } from './conversationIntelligence.js';
 import { analyzeAttachment } from './attachmentService.js';
-import { sendBotChatAction, sendBotMedia, sendBotMessage } from './botGatewayClient.js';
+import { markBotRead, sendBotChatAction, sendBotMedia, sendBotMessage } from './botGatewayClient.js';
 import {
   appendContextMessage,
   claimIncomingEvent,
@@ -765,6 +765,11 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         content: text,
         sentAt: msg.sentAt ? new Date(msg.sentAt) : new Date(),
       });
+    }
+
+    // Mark conversation messages as read whenever the bot processes an incoming message
+    if (settings.enabled && !msg.sender.isBot && senderId !== env.CHATINLOVE_BOT_USER_ID) {
+      void markBotRead({ chatId });
     }
 
     const lang = detectLanguage(text);

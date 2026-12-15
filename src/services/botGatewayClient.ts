@@ -54,6 +54,18 @@ export async function sendBotMessage(params: {
   });
 }
 
+export async function markBotRead(params: { chatId: string }): Promise<void> {
+  try {
+    await requestGateway('/api/bot-api/markRead', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatId: params.chatId }),
+    });
+  } catch {
+    // Non-fatal: older gateway deployments may not expose markRead
+  }
+}
+
 export async function sendBotChatAction(params: {
   chatId: string;
   action?: 'TYPING' | 'RECORD_VOICE' | 'STOP_TYPING';

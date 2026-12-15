@@ -114,6 +114,8 @@ export async function synthesizeSpeechWav(
     });
 
     if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.warn(`[VoiceService] Gemini TTS failed (${res.status}): ${errText.slice(0, 200)}`);
       return null;
     }
 

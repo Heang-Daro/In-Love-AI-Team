@@ -71,10 +71,21 @@ export function isSupportedAttachmentMime(
   };
 }
 
+export function resolveAttachmentUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/')) {
+    return `${env.CHATINLOVE_API_BASE_URL.replace(/\/$/, '')}${trimmed}`;
+  }
+  return trimmed;
+}
+
 export function isSafeAttachmentUrl(rawUrl?: string | null): boolean {
-  if (!rawUrl) return false;
+  const resolved = resolveAttachmentUrl(rawUrl);
+  if (!resolved) return false;
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(resolved);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
     const host = parsed.hostname.toLowerCase();
     if (
@@ -105,7 +116,8 @@ export async function analyzeAttachment(params: {
   isGroup?: boolean;
   mustRespond?: boolean;
 }): Promise<string | null> {
-  if (!isSafeAttachmentUrl(params.fileUrl)) {
+  const resolvedUrl = resolveAttachmentUrl(params.fileUrl);
+  if (!resolvedUrl || !isSafeAttachmentUrl(resolvedUrl)) {
     return params.lang === 'km'
       ? '⚠️ មិនអាចចូលមើលតំណភ្ជាប់ឯកសារនេះបានទេ (URL មិនត្រឹមត្រូវ ឬមិនមានសុវត្ថិភាព)។'
       : '⚠️ Cannot access this attachment URL (invalid or unsafe URL).';
@@ -133,7 +145,7 @@ export async function analyzeAttachment(params: {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25_000);
   try {
-    const fileRes = await fetch(params.fileUrl, { signal: controller.signal });
+    const fileRes = await fetch(resolvedUrl, { signal: controller.signal });
     if (!fileRes.ok) {
       throw new Error(`Attachment download failed (${fileRes.status})`);
     }
@@ -151,7 +163,7 @@ export async function analyzeAttachment(params: {
     const isAudio = mime.startsWith('audio/');
     const groupAdaptiveRule =
       params.isGroup && !params.mustRespond
-        ? ' This was sent in a GROUP chat without directly mentioning you. If the speaker is NOT addressing you ("In Love AI") and NOT asking a question/request that needs AI help (just casual chat between members), respond with ONLY the exact token [SILENT].'
+        ? ' This was sent in a GROUP chat. If the speaker asks a question, requests help, or addresses you ("In Love", "AI", "Assistant", "ជួយ", "សួរ"), reply helpfully in THAT SAME LANGUAGE. Only return [SILENT] if it is purely casual banter between two other humans.'
         : '';
     const instruction = isAudio
       ? `Listen carefully to this voice message. Detect the language the user is speaking (such as Khmer or English) and reply naturally, concisely, and helpfully in THAT SAME LANGUAGE. Never mix unrelated scripts (no Thai/Lao/Vietnamese in Khmer replies).${groupAdaptiveRule}`

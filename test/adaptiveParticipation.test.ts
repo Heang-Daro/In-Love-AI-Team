@@ -214,6 +214,7 @@ test('creates presentation outline job, revises it, and generates valid PPTX buf
 
 test('validates attachment URLs and supported MIME types safely', () => {
   assert.equal(isSafeAttachmentUrl('https://cdn.example.com/report.pdf'), true);
+  assert.equal(isSafeAttachmentUrl('/api/media/files/voice-123'), true);
   assert.equal(isSafeAttachmentUrl('http://127.0.0.1:8080/secret'), false);
   assert.equal(isSafeAttachmentUrl('http://169.254.169.254/latest/meta-data'), false);
   assert.equal(isSafeAttachmentUrl('file:///etc/passwd'), false);
@@ -347,7 +348,10 @@ test('integration: processIncomingWebhook handles natural-language flows and sup
         replyToSenderId: 'u_alice',
       },
     });
-    assert.equal(sentCalls.length, 0);
+    const silentMsgCalls = sentCalls.filter((c) => c.url.endsWith('/api/bot-api/sendMessage'));
+    const readCalls = sentCalls.filter((c) => c.url.endsWith('/api/bot-api/markRead'));
+    assert.equal(silentMsgCalls.length, 0);
+    assert.equal(readCalls.length, 1);
 
     // 2. Natural-language presentation request in private chat without slash command
     await processIncomingWebhook({
