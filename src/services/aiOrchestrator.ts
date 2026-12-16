@@ -207,7 +207,7 @@ async function callGeminiOrchestrator(params: {
     : '';
 
   const userPrompt = `CONVERSATION TYPE: ${params.isGroup ? 'GROUP' : 'PRIVATE'}
-STAGE 1 TRIGGER: ${params.mustRespond ? 'MUST_RESPOND (user addressed AI directly or private chat)' : 'EVALUATE_AI (unmentioned group message — stay silent unless you add clear value!)'}
+STAGE 1 TRIGGER: ${params.mustRespond ? 'MUST_RESPOND (user addressed AI directly or private chat)' : 'EVALUATE_AI (unmentioned group message — chime in naturally like a friendly human teammate if there is an idea, update, question, mood, or topic where you can react warmly, add a helpful thought, or ask a light follow-up; stay silent only for pure 1-word banter or private two-person exchanges)'}
 MEMORY CONSENT: ${params.memoryAllowed ? 'ALLOWED' : 'DISABLED'}
 ${analysisBlock ? `\nCONVERSATION INTELLIGENCE:\n${analysisBlock}\n` : ''}
 APPROVED SCOPED MEMORIES:
@@ -243,7 +243,7 @@ Return STRICT JSON ONLY (no markdown fences):
       },
     ],
     generationConfig: {
-      temperature: 0.55,
+      temperature: 0.7,
       responseMimeType: 'application/json',
     },
   });

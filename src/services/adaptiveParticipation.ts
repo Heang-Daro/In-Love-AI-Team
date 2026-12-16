@@ -96,9 +96,10 @@ export function evaluateStage1Participation(params: {
 
   if (
     hasAttachment ||
+    analysis.isRecentBotFollowUp ||
     analysis.groupNeed === 'OFFER_HELP' ||
     HELP_OR_QUESTION_PATTERN.test(text) ||
-    text.length >= 25
+    text.length >= 12
   ) {
     return {
       action: 'EVALUATE_AI',

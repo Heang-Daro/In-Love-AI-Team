@@ -211,6 +211,7 @@ export async function analyzeAttachment(params: {
         `Examine the image or screenshot carefully and honestly. ` +
         `CRITICAL GROUNDING RULE: Report ONLY what is actually visible in the image. If this is a chat screenshot where someone asks for something (like a plan, file, or answer) and a message claims "Here is the plan/file..." WITHOUT actually showing or attaching the plan/content in the screenshot, explicitly point out that the plan/content was NOT actually sent or visible in that message—do NOT pretend it was delivered or invent missing details. ` +
         `Avoid raw Markdown asterisks (* or **); use clean plain text or simple dashes/emojis. ` +
+        `Keep the tone warm and human-like, and if helpful, end with a short natural follow-up question. ` +
         `${langRule}${groupAdaptiveRule}`;
     } else {
       instruction =
