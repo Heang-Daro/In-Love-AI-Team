@@ -184,11 +184,13 @@ export async function synthesizeSpeechWav(
 export function prepareSpokenText(rawText: string): string {
   return rawText
     .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\/voice(?:\s+(?:male\|female|male|female|on|off|auto|ប្រុស|ស្រី))?/gi, '')
+    .replace(/\/(?:doc|file|slides|task|tasks|summary|research|help|start|memory|memories)\b/gi, '')
     .replace(/@resume_builder_bot/gi, 'Resume Builder Bot')
     .replace(/@in_love_assistance_bot/gi, 'In Love Assistance')
     .replace(/@([a-zA-Z0-9_]+)/g, '$1')
     .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '')
-    .replace(/[*_`#()[\]]/g, '')
+    .replace(/[*_`#()[\]|]/g, '')
     .replace(/\s*\n+\s*/g, ', ')
     .replace(/\s{2,}/g, ' ')
     .trim()
