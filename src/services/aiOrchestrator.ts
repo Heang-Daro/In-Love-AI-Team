@@ -387,16 +387,18 @@ async function handleBuiltInCommand(
     const botHandle = `@${env.CHATINLOVE_BOT_USERNAME.replace(/^@/, '')}`;
     const msg =
       lang === 'km'
-        ? `សួស្តី! ខ្ញុំគឺ **In Love AI** (${botHandle}) 🤖\n` +
-          '• ក្នុងឆាតឯកជន អ្នកអាចសួរ ឬពិភាក្សាជាមួយខ្ញុំបានគ្រប់ពេល។\n' +
-          `• ក្នុង Group ខ្ញុំនឹងស្តាប់បរិបទ និងចូលរួមជួយពេលមានសំណួរ ឬពេលអ្នក \`${botHandle}\` ហៅខ្ញុំ។\n` +
-          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`, `/voice <text|male|female>`\n' +
-          '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`, `/about`'
-        : `Hey there! I'm **In Love AI** (${botHandle}) 🤖\n` +
-          '• In private chat, talk to me anytime.\n' +
-          `• In groups, I stay quiet during casual banter and jump in when mentioned (\`${botHandle}\`), replied to, or when I can genuinely help.\n` +
-          '• **Collaboration & Slides:** `/tasks`, `/task add <title>`, `/summary`, `/slides <topic>`, `/research <topic>`, `/voice <text|male|female>`\n' +
-          '• **Settings & Memory:** `/ai mode adaptive`, `/ai mode mentions`, `/remember <fact>`, `/memories`, `/forget <id>`, `/memory off|on`, `/about`';
+        ? `សួស្តី! ខ្ញុំគឺ In Love Assistance (${botHandle}) 😊\n` +
+          'អ្នកមិនចាំបាច់ចេះប្រើ command អ្វីទេ — គ្រាន់តែនិយាយ ឬវាយអក្សរធម្មតាជាមួយខ្ញុំដូចមិត្តរួមក្រុម៖\n' +
+          '• ផ្ញើសារសំឡេង ឬសុំឱ្យខ្ញុំនិយាយជាសំឡេងប្រុស/ស្រី\n' +
+          '• ផ្ញើរូបភាព PDF ឬឯកសារឱ្យខ្ញុំជួយមើល និងពន្យល់\n' +
+          '• សុំឱ្យជួយធ្វើឯកសារ Word (.docx) ឬស្លាយ (.pptx)\n' +
+          '• សុំឱ្យច្រៀង និទានរឿង សង្ខេបការសន្ទនា ឬរៀបចំការងារក្នុងក្រុម'
+        : `Hey there! I'm In Love Assistance (${botHandle}) 😊\n` +
+          'No commands needed—just talk or write naturally like a teammate:\n' +
+          '• Send voice notes or ask me to reply in a male or female voice\n' +
+          '• Send images, PDFs, or files for me to read and explain\n' +
+          '• Ask me to create a Word document (.docx) or PowerPoint slides (.pptx)\n' +
+          '• Ask me to sing a song, tell a story, summarize chat, or track team tasks';
     await sendBotMessage({ chatId, text: msg });
     return true;
   }

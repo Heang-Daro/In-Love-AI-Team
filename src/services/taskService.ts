@@ -244,8 +244,8 @@ export async function markTaskDone(taskId: string, userId: string, userName?: st
 export function formatTaskList(tasks: AiTask[], lang: SupportedLang): string {
   if (tasks.length === 0) {
     return lang === 'km'
-      ? 'មិនទាន់មានការងារ (Tasks) ក្នុងការសន្ទនានេះទេ។ ប្រើ `/task add <ចំណងជើង>` ដើម្បីបង្កើតការងារថ្មី។'
-      : 'No tasks in this conversation yet. Use `/task add <title>` to propose a new task.';
+      ? 'មិនទាន់មានការងារ (Tasks) ក្នុងការសន្ទនានេះទេ។ គ្រាន់តែប្រាប់ខ្ញុំថា "បង្កើតការងារ..." ដើម្បីបន្ថែមការងារថ្មី!'
+      : 'No tasks in this conversation yet. Just tell me "Create a task..." to propose a new one!';
   }
 
   const statusEmoji: Record<TaskStatus, string> = {
