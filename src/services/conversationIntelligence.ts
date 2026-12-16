@@ -19,6 +19,8 @@ export type NaturalSkillHint =
   | 'CREATE_TASK'
   | 'CREATE_PRESENTATION'
   | 'CREATE_DOCUMENT'
+  | 'SING'
+  | 'TELL_STORY'
   | 'RESEARCH'
   | 'SUMMARIZE'
   | null;
@@ -42,6 +44,12 @@ const SLIDE_NL_PATTERN =
 
 const DOC_NL_PATTERN =
   /(?:(?:create|make|write|generate|send|export|save|prepare)\s+(?:a\s+|an\s+|as\s+)?(?:doc|document|file|report|markdown|html|txt|csv|json)|(?:ធ្វើ|បង្កើត|ផ្ញើ|សរសេរ|រក្សាទុក)\s*(?:ជា\s*)?(?:ឯកសារ|ហ្វាល់|file|doc|document))(?:\s*(?:about|on|for|of|អំពី|ពី|:)?\s*(.+))?/i;
+
+const SING_NL_PATTERN =
+  /(?:ច្រៀង(?:បទ|ចម្រៀង)?|sing(?:\s+(?:a\s+)?song)?)(?:\s*(?:about|for|of|អំពី|ពី|បទ)?\s*(.+))?/i;
+
+const STORY_NL_PATTERN =
+  /(?:និទានរឿង|រៀបរាប់រឿង|និយាយរឿង|tell(?:\s+me)?\s+(?:a\s+)?(?:bedtime\s+)?story)(?:\s*(?:about|for|of|អំពី|ពី)?\s*(.+))?/i;
 
 const TASK_NL_PATTERN =
   /(?:create|add|make|assign|track|បង្កើត|ដាក់|បន្ថែម)\s+(?:a\s+)?(?:task|todo|action item|ការងារ|ភារកិច្ច)(?:\s*(?::|to|for|អំពី|គឺ)?\s+(.+))?/i;
@@ -89,6 +97,22 @@ export function detectNaturalSkillHint(text: string): {
     return {
       hint: 'CREATE_DOCUMENT',
       extractedTopicOrTitle: docMatch[1]?.trim() || clean,
+    };
+  }
+
+  const singMatch = clean.match(SING_NL_PATTERN);
+  if (singMatch) {
+    return {
+      hint: 'SING',
+      extractedTopicOrTitle: singMatch[1]?.trim() || clean,
+    };
+  }
+
+  const storyMatch = clean.match(STORY_NL_PATTERN);
+  if (storyMatch) {
+    return {
+      hint: 'TELL_STORY',
+      extractedTopicOrTitle: storyMatch[1]?.trim() || clean,
     };
   }
 

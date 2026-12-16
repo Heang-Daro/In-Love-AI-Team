@@ -23,6 +23,7 @@ import {
 } from '../src/services/attachmentService.js';
 import { buildSystemPrompt, getDefaultPersonality } from '../src/services/personalityEngine.js';
 import { generateDocumentFile } from '../src/services/documentService.js';
+import { generateSongOrStory } from '../src/services/entertainmentService.js';
 import {
   createPresentationJob,
   generatePptxBuffer,
@@ -243,6 +244,24 @@ test('generates structured technical research report in Khmer and English', asyn
     const kmReport = await runTechnicalResearch('Cloudflare Workers', 'km');
     assert.equal(kmReport.lang, 'km');
     assert.ok(kmReport.markdown.includes('Cloudflare Workers'));
+  } finally {
+    env.GEMINI_API_KEY = prevKey;
+  }
+});
+
+test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory works', async () => {
+  assert.equal(detectNaturalSkillHint('ជួយច្រៀងបទស្នេហាបន្តិច').hint, 'SING');
+  assert.equal(detectNaturalSkillHint('Sing a song about friendship').hint, 'SING');
+  assert.equal(detectNaturalSkillHint('ជួយនិទានរឿងកូនចាបឱ្យស្ដាប់').hint, 'TELL_STORY');
+  assert.equal(detectNaturalSkillHint('Tell me a bedtime story').hint, 'TELL_STORY');
+
+  const prevKey = env.GEMINI_API_KEY;
+  env.GEMINI_API_KEY = '';
+  try {
+    const song = await generateSongOrStory({ mode: 'SING', lang: 'km' });
+    const story = await generateSongOrStory({ mode: 'STORY', lang: 'km' });
+    assert.ok(song.length > 20);
+    assert.ok(story.length > 40);
   } finally {
     env.GEMINI_API_KEY = prevKey;
   }
@@ -592,6 +611,24 @@ test('detectNaturalSkillHint detects CREATE_DOCUMENT and generateDocumentFile cr
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     );
     assert.equal(defaultDoc.buffer.subarray(0, 2).toString('utf8'), 'PK');
+  } finally {
+    env.GEMINI_API_KEY = prevKey;
+  }
+});
+
+test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory works', async () => {
+  assert.equal(detectNaturalSkillHint('ជួយច្រៀងបទស្នេហាបន្តិច').hint, 'SING');
+  assert.equal(detectNaturalSkillHint('Sing a song about friendship').hint, 'SING');
+  assert.equal(detectNaturalSkillHint('ជួយនិទានរឿងកូនចាបឱ្យស្ដាប់').hint, 'TELL_STORY');
+  assert.equal(detectNaturalSkillHint('Tell me a bedtime story').hint, 'TELL_STORY');
+
+  const prevKey = env.GEMINI_API_KEY;
+  env.GEMINI_API_KEY = '';
+  try {
+    const song = await generateSongOrStory({ mode: 'SING', lang: 'km' });
+    const story = await generateSongOrStory({ mode: 'STORY', lang: 'km' });
+    assert.ok(song.length > 20);
+    assert.ok(story.length > 40);
   } finally {
     env.GEMINI_API_KEY = prevKey;
   }

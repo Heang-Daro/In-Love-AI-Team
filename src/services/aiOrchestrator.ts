@@ -31,6 +31,7 @@ import {
 } from './memoryEngine.js';
 import { buildSystemPrompt, getCreatorSummary } from './personalityEngine.js';
 import { generateDocumentFile } from './documentService.js';
+import { generateSongOrStory } from './entertainmentService.js';
 import { runTechnicalResearch } from './researchService.js';
 import {
   createPresentationJob,
@@ -67,7 +68,7 @@ interface GeminiDecisionOutput {
   response: string | null;
   replyFormat?: 'TEXT' | 'VOICE';
   memoryToSave?: string | null;
-  skillName?: 'CREATE_TASK' | 'CREATE_PRESENTATION' | 'CREATE_DOCUMENT' | 'RESEARCH' | null;
+  skillName?: 'CREATE_TASK' | 'CREATE_PRESENTATION' | 'CREATE_DOCUMENT' | 'SING' | 'TELL_STORY' | 'RESEARCH' | null;
   skillArgs?: { title?: string; topic?: string } | null;
 }
 
@@ -148,6 +149,26 @@ async function callGeminiOrchestrator(params: {
         reason: 'Natural-language document/file request without slash command',
         response: null,
         skillName: 'CREATE_DOCUMENT',
+        skillArgs: { topic: topicOrTitle },
+      };
+    }
+    if (hint === 'SING') {
+      return {
+        decision: 'USE_SKILL',
+        intent: 'SING_SONG',
+        reason: 'Natural-language singing request without slash command',
+        response: null,
+        skillName: 'SING',
+        skillArgs: { topic: topicOrTitle },
+      };
+    }
+    if (hint === 'TELL_STORY') {
+      return {
+        decision: 'USE_SKILL',
+        intent: 'TELL_STORY',
+        reason: 'Natural-language storytelling request without slash command',
+        response: null,
+        skillName: 'TELL_STORY',
         skillArgs: { topic: topicOrTitle },
       };
     }
@@ -247,8 +268,8 @@ Return STRICT JSON ONLY (no markdown fences):
   "response": "string or null (MUST be null when decision is STAY_SILENT)",
   "replyFormat": "TEXT | VOICE (choose VOICE whenever the user asks to hear your voice, wants a story/greeting spoken aloud, or a spoken reply feels warmer and more natural; otherwise TEXT). IMPORTANT: When replyFormat is VOICE (or the user sent a voice note), write 'response' like natural, warm SPOKEN conversation—short rhythmic sentences, natural pauses, NO emojis, NO bullet lists, NO markdown, NO URLs.",
   "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)",
-  "skillName": "CREATE_TASK | CREATE_PRESENTATION | CREATE_DOCUMENT | RESEARCH | null (only when decision is USE_SKILL — use CREATE_DOCUMENT whenever the user asks to create or send a file/document)",
-  "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic or instructions if CREATE_PRESENTATION, CREATE_DOCUMENT, or RESEARCH" }
+  "skillName": "CREATE_TASK | CREATE_PRESENTATION | CREATE_DOCUMENT | SING | TELL_STORY | RESEARCH | null (only when decision is USE_SKILL — use CREATE_DOCUMENT for files/docs, SING when asked to sing, TELL_STORY when asked to tell a story)",
+  "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic or theme if CREATE_PRESENTATION, CREATE_DOCUMENT, SING, TELL_STORY, or RESEARCH" }
 }`;
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
@@ -621,6 +642,26 @@ async function handleBuiltInCommand(
       mimeType: generated.mimeType,
       messageType: 'FILE',
       caption: lang === 'km' ? `📄 ឯកសារ "${generated.fileName}" រួចរាល់ហើយ!` : `📄 Document "${generated.fileName}" is ready!`,
+    });
+    return true;
+  }
+
+  if (lower.startsWith('/sing') || lower.startsWith('/story')) {
+    const isSing = lower.startsWith('/sing');
+    const topicArg = trimmed.replace(/^\/(?:sing|story)\b/i, '').trim();
+    void sendBotChatAction({ chatId, action: 'RECORD_VOICE' });
+    const voice = resolveTtsVoice(settings.conversationId, topicArg);
+    const performed = await generateSongOrStory({
+      mode: isSing ? 'SING' : 'STORY',
+      topic: topicArg,
+      lang,
+    });
+    await sendTextOrVoiceReply({
+      chatId,
+      text: performed,
+      preferVoice: true,
+      voiceId: voice.voiceId,
+      gender: voice.gender,
     });
     return true;
   }
@@ -1116,6 +1157,25 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         mimeType: generated.mimeType,
         messageType: 'FILE',
         caption: sentBotText,
+      });
+    } else if (aiOut.decision === 'USE_SKILL' && (aiOut.skillName === 'SING' || aiOut.skillName === 'TELL_STORY')) {
+      const mode = aiOut.skillName === 'SING' ? 'SING' : 'STORY';
+      const recentHistoryText = history
+        .slice(-6)
+        .map((m) => `${m.isBot ? 'In Love Assistance' : m.senderName}: ${m.content}`)
+        .join('\n');
+      sentBotText = await generateSongOrStory({
+        mode,
+        topic: aiOut.skillArgs?.topic || text,
+        lang,
+        recentHistory: recentHistoryText,
+      });
+      await sendTextOrVoiceReply({
+        chatId,
+        text: sentBotText,
+        preferVoice: true,
+        voiceId: activeVoice.voiceId,
+        gender: activeVoice.gender,
       });
     } else if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'RESEARCH' && aiOut.skillArgs?.topic) {
       const report = await runTechnicalResearch(aiOut.skillArgs.topic, lang);
