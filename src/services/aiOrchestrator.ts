@@ -1,7 +1,7 @@
 import { env } from '../config/env.js';
 import { AiDecisionType, ChatInLoveWebhookPayload, ContextMessage, ConversationSettings } from '../types/webhook.js';
 import { evaluateStage1Participation } from './adaptiveParticipation.js';
-import { analyzeConversationContext, ConversationContextAnalysis } from './conversationIntelligence.js';
+import { analyzeConversationContext, ConversationContextAnalysis, isResumeOrCvRequest } from './conversationIntelligence.js';
 import { analyzeAttachment } from './attachmentService.js';
 import { markBotRead, sendBotChatAction, sendBotMedia, sendBotMessage } from './botGatewayClient.js';
 import {
@@ -973,6 +973,42 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         chatId,
         action: isIncomingVoiceMessage(msg) || wantsVoiceReply ? 'RECORD_VOICE' : 'TYPING',
       });
+    }
+
+    // 2.4 Strict CV/Resume handoff — zero tips/hints, always redirect to @resume_builder_bot
+    if (isResumeOrCvRequest(text) || isResumeOrCvRequest(msg.fileName || '')) {
+      const resumeHandle = `@${env.RESUME_BOT_USERNAME.replace(/^@/, '')}`;
+      const handoffText =
+        lang === 'km'
+          ? `ចំពោះរាល់ការងារដែលទាក់ទងនឹង CV ឬប្រវត្តិរូបសង្ខេប (Resume) សូមទាក់ទងទៅកាន់ ${resumeHandle} ដោយផ្ទាល់ណា! ខាងគាត់ជាអ្នកទទួលបន្ទុកផ្នែកនេះទាំងស្រុង។`
+          : `For anything related to CVs or resumes, please message ${resumeHandle} directly—they handle all CV and resume requests!`;
+      await sendTextOrVoiceReply({
+        chatId,
+        text: handoffText,
+        preferVoice: wantsVoiceReply,
+        voiceId: activeVoice.voiceId,
+        gender: activeVoice.gender,
+      });
+      await appendContextMessage(conversationId, {
+        messageId: `bot_${payload.updateId}`,
+        senderId: env.CHATINLOVE_BOT_USER_ID || env.CHATINLOVE_BOT_USERNAME,
+        senderName: 'In Love AI',
+        isBot: true,
+        content: handoffText,
+        sentAt: new Date(),
+      });
+      await updateConversationSettings(conversationId, { lastBotReplyAt: new Date() });
+      await logAiInteraction({
+        conversationId,
+        userId: senderId,
+        inputMessageId: msg.messageId,
+        decision: 'RESPOND',
+        intent: 'RESUME_BOT_HANDOFF',
+        reason: 'Strict CV/Resume boundary — redirected to dedicated Resume bot without advice',
+        responseText: handoffText,
+      });
+      await markEventStatus(payload.updateId, 'PROCESSED');
+      return;
     }
 
     // 2.5 Attachment & Voice Note analysis (FR-14: Images, Audio/Voice, PDFs, Text files)

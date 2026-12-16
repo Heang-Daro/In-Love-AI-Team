@@ -6,6 +6,7 @@ import { isGroupSettingsAdmin, processIncomingWebhook } from '../src/services/ai
 import {
   analyzeConversationContext,
   detectNaturalSkillHint,
+  isResumeOrCvRequest,
 } from '../src/services/conversationIntelligence.js';
 import { containsThaiScript, detectLanguage, sanitizeThaiScript } from '../src/services/languageDetector.js';
 import {
@@ -262,6 +263,10 @@ test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory
     const story = await generateSongOrStory({ mode: 'STORY', lang: 'km' });
     assert.ok(song.length > 20);
     assert.ok(story.length > 40);
+    assert.equal(isResumeOrCvRequest('សុំយោបល់កែ CV តិច'), true);
+    assert.equal(isResumeOrCvRequest('ជួយមើល ស៊ីវី ខ្ញុំ'), true);
+    assert.equal(isResumeOrCvRequest('How to format my resume?'), true);
+    assert.equal(isResumeOrCvRequest('ជួយធ្វើផែនការវេបសាយសាលា'), false);
   } finally {
     env.GEMINI_API_KEY = prevKey;
   }
@@ -629,6 +634,10 @@ test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory
     const story = await generateSongOrStory({ mode: 'STORY', lang: 'km' });
     assert.ok(song.length > 20);
     assert.ok(story.length > 40);
+    assert.equal(isResumeOrCvRequest('សុំយោបល់កែ CV តិច'), true);
+    assert.equal(isResumeOrCvRequest('ជួយមើល ស៊ីវី ខ្ញុំ'), true);
+    assert.equal(isResumeOrCvRequest('How to format my resume?'), true);
+    assert.equal(isResumeOrCvRequest('ជួយធ្វើផែនការវេបសាយសាលា'), false);
   } finally {
     env.GEMINI_API_KEY = prevKey;
   }
