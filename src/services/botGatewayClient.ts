@@ -109,3 +109,28 @@ export async function sendBotMedia(params: {
     body: form,
   });
 }
+
+export async function handoffToOfficialBot(params: {
+  targetBotUsername: string;
+  targetUserId: string;
+  sourceConversationId?: string;
+  userMessage?: string;
+  greetingText?: string;
+}): Promise<void> {
+  try {
+    await requestGateway('/api/bot-api/handoff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetBotUsername: params.targetBotUsername.replace(/^@/, ''),
+        targetUserId: params.targetUserId,
+        ...(params.sourceConversationId ? { sourceConversationId: params.sourceConversationId } : {}),
+        ...(params.userMessage ? { userMessage: params.userMessage.slice(0, 4000) } : {}),
+        ...(params.greetingText ? { greetingText: params.greetingText.slice(0, 2000) } : {}),
+      }),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`[BotGateway] Official bot handoff skipped/failed: ${msg}`);
+  }
+}

@@ -3,7 +3,13 @@ import { AiDecisionType, ChatInLoveWebhookPayload, ContextMessage, ConversationS
 import { evaluateStage1Participation } from './adaptiveParticipation.js';
 import { analyzeConversationContext, ConversationContextAnalysis, isResumeOrCvRequest } from './conversationIntelligence.js';
 import { analyzeAttachment } from './attachmentService.js';
-import { markBotRead, sendBotChatAction, sendBotMedia, sendBotMessage } from './botGatewayClient.js';
+import {
+  handoffToOfficialBot,
+  markBotRead,
+  sendBotChatAction,
+  sendBotMedia,
+  sendBotMessage,
+} from './botGatewayClient.js';
 import {
   appendContextMessage,
   claimIncomingEvent,
@@ -980,8 +986,19 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       const resumeHandle = `@${env.RESUME_BOT_USERNAME.replace(/^@/, '')}`;
       const handoffText =
         lang === 'km'
-          ? `ចំពោះរាល់ការងារដែលទាក់ទងនឹង CV ឬប្រវត្តិរូបសង្ខេប (Resume) សូមទាក់ទងទៅកាន់ ${resumeHandle} ដោយផ្ទាល់ណា! ខាងគាត់ជាអ្នកទទួលបន្ទុកផ្នែកនេះទាំងស្រុង។`
-          : `For anything related to CVs or resumes, please message ${resumeHandle} directly—they handle all CV and resume requests!`;
+          ? `ចំពោះរាល់ការងារដែលទាក់ទងនឹង CV ឬប្រវត្តិរូបសង្ខេប (Resume) សូមទាក់ទងទៅកាន់ ${resumeHandle} ដោយផ្ទាល់ណា! ខាងគាត់ជាអ្នកទទួលបន្ទុកផ្នែកនេះទាំងស្រុង — ខ្ញុំបានជូនដំណឹងទៅគាត់ឱ្យផ្ញើសារជួយអ្នកផ្ទាល់ហើយ។`
+          : `For anything related to CVs or resumes, please message ${resumeHandle} directly—they handle all CV and resume requests, and I have notified them to message you directly!`;
+      const greetingText =
+        lang === 'km'
+          ? `សួស្តី ${msg.sender.name || 'មិត្ត'}! In Love Assistance បានប្រាប់ខ្ញុំថាអ្នកកំពុងត្រូវការជំនួយរឿង CV/Resume 💼 តើអ្នកចង់បង្កើត CV ថ្មី ឬកែសម្រួល CV ដែលមានស្រាប់?`
+          : `Hi ${msg.sender.name || 'there'}! In Love Assistance let me know you need help with a CV/Resume 💼 Would you like to create a new resume or update an existing one?`;
+      void handoffToOfficialBot({
+        targetBotUsername: env.RESUME_BOT_USERNAME,
+        targetUserId: senderId,
+        sourceConversationId: conversationId,
+        userMessage: text,
+        greetingText,
+      });
       await sendTextOrVoiceReply({
         chatId,
         text: handoffText,
