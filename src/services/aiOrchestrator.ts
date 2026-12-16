@@ -13,7 +13,13 @@ import {
   markEventStatus,
   updateConversationSettings,
 } from './contextStore.js';
-import { containsThaiScript, detectLanguage, sanitizeThaiScript, SupportedLang } from './languageDetector.js';
+import {
+  containsThaiScript,
+  detectLanguage,
+  resolveConversationLanguage,
+  sanitizeThaiScript,
+  SupportedLang,
+} from './languageDetector.js';
 import {
   deleteScopedMemory,
   getUserMemoryConsent,
@@ -860,7 +866,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       void markBotRead({ chatId });
     }
 
-    const lang = detectLanguage(text);
+    let lang = resolveConversationLanguage(text);
 
     // 1.5 Inline button callbacks (Tasks & Slides)
     if (
@@ -887,6 +893,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
 
     // 2. Load recent conversation context & run Stage 1 Conversation Intelligence filter
     const history = await getRecentContextMessages(conversationId, env.CONTEXT_WINDOW_MESSAGES);
+    lang = resolveConversationLanguage(text, history);
     const stage1 = evaluateStage1Participation({
       payload,
       settings,
@@ -1034,6 +1041,19 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       });
       await markEventStatus(payload.updateId, 'SILENT');
       return;
+    }
+
+    // Guard against Gemini claiming it sent/generated a file without invoking CREATE_DOCUMENT
+    if (
+      aiOut.decision === 'RESPOND' &&
+      (analysis.naturalSkillHint === 'CREATE_DOCUMENT' ||
+        /(?:generated|created|sent|attached|downloadable|បង្កើត|ផ្ញើ).*(?:file|document|markdown|html|pdf|ឯកសារ|ហ្វាល់)/i.test(
+          aiOut.response || '',
+        ))
+    ) {
+      aiOut.decision = 'USE_SKILL';
+      aiOut.skillName = 'CREATE_DOCUMENT';
+      aiOut.skillArgs = { topic: aiOut.skillArgs?.topic || analysis.extractedTopicOrTitle || text };
     }
 
     // 4. Execute skill if requested, or send reply via ChatInLove Bot Gateway

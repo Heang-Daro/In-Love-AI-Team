@@ -11,6 +11,38 @@ export function detectLanguage(text: string): SupportedLang {
   return 'km';
 }
 
+const EXPLICIT_ENGLISH_REQUEST_PATTERN =
+  /(?:speak|reply|answer|write|talk|respond)\s+(?:in\s+)?english|english\s+please|និយាយ(?:ជា)?(?:ភាសា)?អង់គ្លេស|ឆ្លើយ(?:ជា)?(?:ភាសា)?អង់គ្លេស/i;
+
+/**
+ * Keep Khmer as the consistent conversation language whenever the user or recent
+ * group/private thread uses Khmer (even if a user types short/mixed English like "ok").
+ */
+export function resolveConversationLanguage(
+  text: string,
+  history: Array<{ content: string }> = [],
+): SupportedLang {
+  const input = (text || '').trim();
+  if (EXPLICIT_ENGLISH_REQUEST_PATTERN.test(input)) {
+    return 'en';
+  }
+  if (/[\u1780-\u17FF]/.test(input)) {
+    return 'km';
+  }
+  if (history.some((m) => /[\u1780-\u17FF]/.test(m.content || ''))) {
+    return 'km';
+  }
+  // Short or casual English messages (e.g. "ok", "hi", "test", "In love??") default to Khmer.
+  if (input.length < 40 && !input.includes(' ')) {
+    return 'km';
+  }
+  const wordCount = input.split(/\s+/).filter(Boolean).length;
+  if (wordCount <= 4) {
+    return 'km';
+  }
+  return detectLanguage(input);
+}
+
 export function containsThaiScript(text: string): boolean {
   return /[\u0E00-\u0E7F]/.test(text || '');
 }
