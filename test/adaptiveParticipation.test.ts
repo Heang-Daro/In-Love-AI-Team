@@ -580,6 +580,14 @@ test('detectNaturalSkillHint detects CREATE_DOCUMENT and generateDocumentFile cr
     assert.equal(doc.format, 'md');
     assert.ok(doc.fileName.endsWith('.md'));
     assert.ok(doc.buffer.toString('utf8').includes('School Website Plan'));
+
+    const defaultDoc = await generateDocumentFile({
+      topic: 'ផែនការគម្រោង',
+      lang: 'km',
+    });
+    assert.equal(defaultDoc.format, 'txt');
+    assert.ok(defaultDoc.fileName.endsWith('.txt'));
+    assert.ok(!defaultDoc.buffer.toString('utf8').includes('<!DOCTYPE html>'));
   } finally {
     env.GEMINI_API_KEY = prevKey;
   }

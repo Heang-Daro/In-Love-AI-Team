@@ -16,8 +16,8 @@ export function detectRequestedDocFormat(text: string): DocumentFormat {
   if (/\bcsv\b/.test(lower)) return 'csv';
   if (/\bjson\b/.test(lower)) return 'json';
   if (/\b(md|markdown)\b/.test(lower)) return 'md';
-  if (/\b(txt|text)\b/.test(lower)) return 'txt';
-  return 'html';
+  if (/\b(html|webpage)\b/.test(lower)) return 'html';
+  return 'txt';
 }
 
 function getMimeTypeForFormat(format: DocumentFormat): string {
@@ -101,7 +101,7 @@ export async function generateDocumentFile(params: {
             ? 'Return ONLY valid CSV rows with a header row (no markdown code fences).'
             : format === 'md'
               ? 'Return clean Markdown document content.'
-              : 'Return clean, well-structured plain text document content.';
+              : 'Return a cleanly formatted plain-text document ready to read directly on mobile/desktop. Use clear section titles, line breaks, numbered steps, and bullet points (•). Do NOT use HTML tags or Markdown syntax (no **, ##, or ```).';
 
     const prompt = [
       `You are In Love Assistance creating a downloadable ${format.toUpperCase()} document for the user.`,
