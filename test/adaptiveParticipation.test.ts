@@ -17,6 +17,7 @@ import {
   setUserMemoryConsent,
 } from '../src/services/memoryEngine.js';
 import {
+  analyzeAttachment,
   isSafeAttachmentUrl,
   isSupportedAttachmentMime,
 } from '../src/services/attachmentService.js';
@@ -505,6 +506,61 @@ test('synthesizeSpeechAudio calls In-Love-TTS-Service when TTS_SERVICE_URL is co
   } finally {
     env.TTS_SERVICE_URL = prevUrl;
     env.TTS_SERVICE_API_KEY = prevKey;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('analyzeAttachment supports IMAGE messageType without extension and sends X-Bot-Token for ChatInLove media', async () => {
+  assert.deepEqual(isSupportedAttachmentMime(null, null, 'IMAGE'), {
+    valid: true,
+    normalizedMime: 'image/jpeg',
+  });
+
+  const prevBaseUrl = env.CHATINLOVE_API_BASE_URL;
+  const prevBotToken = env.CHATINLOVE_BOT_TOKEN;
+  const prevGeminiKey = env.GEMINI_API_KEY;
+  const prevFetch = globalThis.fetch;
+
+  env.CHATINLOVE_API_BASE_URL = 'https://api.in-love.workers.dev';
+  env.CHATINLOVE_BOT_TOKEN = 'bot_tok_test';
+  env.GEMINI_API_KEY = 'gem_key_test';
+
+  let mediaHeaders: Record<string, string> = {};
+  let geminiMime = '';
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.startsWith('https://api.in-love.workers.dev/api/media/files/')) {
+      mediaHeaders = (init?.headers as Record<string, string>) || {};
+      return new Response(Uint8Array.from([0x89, 0x50, 0x4e, 0x47]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      });
+    }
+    const body = JSON.parse(String(init?.body || '{}')) as {
+      contents?: Array<{ parts?: Array<{ inlineData?: { mimeType?: string } }> }>;
+    };
+    geminiMime = body.contents?.[0]?.parts?.[1]?.inlineData?.mimeType || '';
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: 'នេះជារូបភាពសាកល្បង។' }] } }],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  try {
+    const result = await analyzeAttachment({
+      fileUrl: '/api/media/files/opaque1234567890',
+      messageType: 'IMAGE',
+      lang: 'km',
+    });
+    assert.equal(mediaHeaders['X-Bot-Token'], 'bot_tok_test');
+    assert.equal(geminiMime, 'image/png');
+    assert.equal(result, 'នេះជារូបភាពសាកល្បង។');
+  } finally {
+    env.CHATINLOVE_API_BASE_URL = prevBaseUrl;
+    env.CHATINLOVE_BOT_TOKEN = prevBotToken;
+    env.GEMINI_API_KEY = prevGeminiKey;
     globalThis.fetch = prevFetch;
   }
 });

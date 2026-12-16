@@ -24,7 +24,9 @@ export function isSupportedAttachmentMime(
   messageType?: string | null,
 ): AttachmentValidationResult {
   const rawMime = (mimeType || '').split(';')[0].trim().toLowerCase();
-  const isVoiceType = (messageType || '').trim().toUpperCase() === 'VOICE';
+  const normalizedType = (messageType || '').trim().toUpperCase();
+  const isVoiceType = normalizedType === 'VOICE';
+  const isImageType = normalizedType === 'IMAGE';
 
   if (
     rawMime.startsWith('image/') ||
@@ -56,6 +58,12 @@ export function isSupportedAttachmentMime(
     return {
       valid: true,
       normalizedMime: rawMime === 'video/webm' ? 'audio/webm' : 'audio/webm',
+    };
+  }
+  if (isImageType) {
+    return {
+      valid: true,
+      normalizedMime: rawMime.startsWith('image/') ? rawMime : 'image/jpeg',
     };
   }
   if (ext === 'pdf') {
@@ -145,7 +153,23 @@ export async function analyzeAttachment(params: {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25_000);
   try {
-    const fileRes = await fetch(resolvedUrl, { signal: controller.signal });
+    const fetchHeaders: Record<string, string> = {};
+    if (env.CHATINLOVE_BOT_TOKEN && env.CHATINLOVE_API_BASE_URL) {
+      try {
+        const targetOrigin = new URL(resolvedUrl).origin;
+        const apiOrigin = new URL(env.CHATINLOVE_API_BASE_URL).origin;
+        if (targetOrigin === apiOrigin) {
+          fetchHeaders['X-Bot-Token'] = env.CHATINLOVE_BOT_TOKEN;
+        }
+      } catch {
+        // Ignore URL parsing issues; fetch without bot header
+      }
+    }
+
+    const fileRes = await fetch(resolvedUrl, {
+      signal: controller.signal,
+      headers: fetchHeaders,
+    });
     if (!fileRes.ok) {
       throw new Error(`Attachment download failed (${fileRes.status})`);
     }
@@ -157,7 +181,15 @@ export async function analyzeAttachment(params: {
     }
 
     const buffer = Buffer.from(arrayBuf);
-    const mime = mimeCheck.normalizedMime;
+    const responseMime = (fileRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const mime =
+      responseMime &&
+      responseMime !== 'application/octet-stream' &&
+      (responseMime.startsWith('image/') ||
+        responseMime.startsWith('audio/') ||
+        responseMime === 'application/pdf')
+        ? responseMime
+        : mimeCheck.normalizedMime;
     const isText = mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml';
 
     const isAudio = mime.startsWith('audio/');
