@@ -162,8 +162,10 @@ export async function generateDocumentFile(params: {
   }
 
   const finalBody = format === 'html' ? wrapHtmlDocument(cleanTopic, contentText, params.lang) : contentText;
+  const needsBom = format === 'txt' || format === 'csv';
+  const payload = needsBom ? `\uFEFF${finalBody}` : finalBody;
   return {
-    buffer: Buffer.from(finalBody, 'utf8'),
+    buffer: Buffer.from(payload, 'utf8'),
     fileName: buildSafeFileName(cleanTopic, format),
     mimeType: getMimeTypeForFormat(format),
     format,
