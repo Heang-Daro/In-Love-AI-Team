@@ -894,6 +894,10 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
     if (msg.fileUrl) {
       const voiceLang =
         !text && history.some((m) => detectLanguage(m.content) === 'km') ? 'km' : lang;
+      const recentHistoryText = history
+        .slice(-6)
+        .map((m) => `${m.isBot ? 'In Love Assistance' : m.senderName}: ${m.content}`)
+        .join('\n');
       const analysis = await analyzeAttachment({
         fileUrl: msg.fileUrl,
         fileName: msg.fileName,
@@ -904,6 +908,8 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         lang: voiceLang,
         isGroup: convType === 'GROUP',
         mustRespond: stage1.action === 'MUST_RESPOND',
+        senderName: msg.sender.name || 'Friend',
+        recentHistory: recentHistoryText,
       });
       if (!analysis) {
         await logAiInteraction({

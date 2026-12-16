@@ -1,5 +1,5 @@
 import { env } from '../config/env.js';
-import type { SupportedLang } from './languageDetector.js';
+import { getLanguageInstruction, sanitizeThaiScript, type SupportedLang } from './languageDetector.js';
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB
 
@@ -123,6 +123,8 @@ export async function analyzeAttachment(params: {
   lang: SupportedLang;
   isGroup?: boolean;
   mustRespond?: boolean;
+  senderName?: string | null;
+  recentHistory?: string | null;
 }): Promise<string | null> {
   const resolvedUrl = resolveAttachmentUrl(params.fileUrl);
   if (!resolvedUrl || !isSafeAttachmentUrl(resolvedUrl)) {
@@ -193,20 +195,39 @@ export async function analyzeAttachment(params: {
     const isText = mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml';
 
     const isAudio = mime.startsWith('audio/');
+    const isImage = mime.startsWith('image/');
+    const langRule = getLanguageInstruction(params.lang);
     const groupAdaptiveRule =
       params.isGroup && !params.mustRespond
-        ? ' This was sent in a GROUP chat. If the speaker asks a question, requests help, or addresses you ("In Love", "AI", "Assistant", "ជួយ", "សួរ"), reply helpfully in THAT SAME LANGUAGE. Only return [SILENT] if it is purely casual banter between two other humans.'
+        ? ' This was sent in a GROUP chat. If the speaker asks a question, requests help, shows a screenshot for review/troubleshooting, or addresses you ("In Love", "AI", "Assistant", "ជួយ", "សួរ"), reply helpfully in THAT SAME LANGUAGE. Only return [SILENT] if it is purely casual banter between two other humans.'
         : '';
-    const instruction = isAudio
-      ? `Listen carefully to this voice message. Detect the language the user is speaking (such as Khmer or English) and reply naturally, concisely, and helpfully in THAT SAME LANGUAGE. Never mix unrelated scripts (no Thai/Lao/Vietnamese in Khmer replies).${groupAdaptiveRule}`
-      : (params.lang === 'km'
-          ? 'វិភាគឯកសារឬរូបភាពនេះ ហើយឆ្លើយតបជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។ សង្ខេបចំណុចសំខាន់ៗឱ្យច្បាស់លាស់។'
-          : 'Analyze this attachment and respond clearly in English with key takeaways and helpful insights.') +
-        groupAdaptiveRule;
 
+    let instruction: string;
+    if (isAudio) {
+      instruction = `You are In Love Assistance. Listen carefully to this voice message. Detect the language the user is speaking (such as Khmer or English) and reply naturally, concisely, and helpfully in THAT SAME LANGUAGE. ${langRule}${groupAdaptiveRule}`;
+    } else if (isImage) {
+      instruction =
+        `You are In Love Assistance, a helpful teammate in ChatInLove (speak in first person as In Love Assistance, never refer to yourself in third person as "Bot" or "AI"). ` +
+        `Examine the image or screenshot carefully and honestly. ` +
+        `CRITICAL GROUNDING RULE: Report ONLY what is actually visible in the image. If this is a chat screenshot where someone asks for something (like a plan, file, or answer) and a message claims "Here is the plan/file..." WITHOUT actually showing or attaching the plan/content in the screenshot, explicitly point out that the plan/content was NOT actually sent or visible in that message—do NOT pretend it was delivered or invent missing details. ` +
+        `Avoid raw Markdown asterisks (* or **); use clean plain text or simple dashes/emojis. ` +
+        `${langRule}${groupAdaptiveRule}`;
+    } else {
+      instruction =
+        `You are In Love Assistance. ` +
+        (params.lang === 'km'
+          ? 'វិភាគឯកសារនេះ ហើយឆ្លើយតបជាភាសាខ្មែរ (អាចប្រើពាក្យបច្ចេកទេសជាភាសាអង់គ្លេសបាន)។ សង្ខេបចំណុចសំខាន់ៗឱ្យច្បាស់លាស់ ដោយមិនប្រើ * ឬ ** រញ៉េរញ៉ៃទេ។'
+          : 'Analyze this document and respond clearly in English with key takeaways and helpful insights.') +
+        ` ${langRule}${groupAdaptiveRule}`;
+    }
+
+    const contextBlock = params.recentHistory?.trim()
+      ? `\n\nRecent conversation context:\n${params.recentHistory.trim()}`
+      : '';
+    const senderInfo = params.senderName?.trim() ? `\nSender: ${params.senderName.trim()}` : '';
     const promptText = params.userPrompt?.trim()
-      ? `${instruction}\n\nUser question/caption: ${params.userPrompt.trim()}`
-      : instruction;
+      ? `${instruction}${senderInfo}${contextBlock}\n\nUser caption/question: ${params.userPrompt.trim()}`
+      : `${instruction}${senderInfo}${contextBlock}`;
 
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = isText
       ? [{ text: `${promptText}\n\nFile (${params.fileName || 'document'}):\n${buffer.toString('utf8').slice(0, 60_000)}` }]
@@ -242,7 +263,8 @@ export async function analyzeAttachment(params: {
     const data = (await aiRes.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
-    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const rawReply = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const reply = rawReply && params.lang === 'km' ? sanitizeThaiScript(rawReply) : rawReply;
     if (reply === '[SILENT]' && params.isGroup && !params.mustRespond) {
       return null;
     }
