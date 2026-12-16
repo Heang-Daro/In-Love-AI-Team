@@ -220,7 +220,7 @@ Return STRICT JSON ONLY (no markdown fences):
   "intent": "short_snake_case_intent",
   "reason": "brief internal explanation",
   "response": "string or null (MUST be null when decision is STAY_SILENT)",
-  "replyFormat": "TEXT | VOICE (choose VOICE whenever the user asks to hear your voice, wants a story/greeting spoken aloud, or a spoken reply feels warmer and more natural; otherwise TEXT)",
+  "replyFormat": "TEXT | VOICE (choose VOICE whenever the user asks to hear your voice, wants a story/greeting spoken aloud, or a spoken reply feels warmer and more natural; otherwise TEXT). IMPORTANT: When replyFormat is VOICE (or the user sent a voice note), write 'response' like natural, warm SPOKEN conversation—short rhythmic sentences, natural pauses, NO emojis, NO bullet lists, NO markdown, NO URLs.",
   "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)",
   "skillName": "CREATE_TASK | CREATE_PRESENTATION | RESEARCH | null (only when decision is USE_SKILL)",
   "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic if CREATE_PRESENTATION or RESEARCH" }

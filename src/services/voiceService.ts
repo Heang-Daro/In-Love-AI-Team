@@ -181,6 +181,20 @@ export async function synthesizeSpeechWav(
   return null;
 }
 
+export function prepareSpokenText(rawText: string): string {
+  return rawText
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/@resume_builder_bot/gi, 'Resume Builder Bot')
+    .replace(/@in_love_assistance_bot/gi, 'In Love Assistance')
+    .replace(/@([a-zA-Z0-9_]+)/g, '$1')
+    .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '')
+    .replace(/[*_`#()[\]]/g, '')
+    .replace(/\s*\n+\s*/g, ', ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 2500);
+}
+
 /**
  * Synthesizes speech using `In-Love-TTS-Service` (`TTS_SERVICE_URL`) first when configured,
  * returning MP3 (`audio/mpeg`), and falls back to Gemini 3.8 TTS WAV if needed.
@@ -189,11 +203,7 @@ export async function synthesizeSpeechAudio(
   text: string,
   options?: { gender?: VoiceGender; voice?: string; lang?: SupportedLang; style?: string },
 ): Promise<SynthesizedAudio | null> {
-  const cleanText = text
-    .replace(/[*_`#]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 2500);
+  const cleanText = prepareSpokenText(text);
   if (!cleanText) {
     return null;
   }
