@@ -22,6 +22,7 @@ import {
   isSupportedAttachmentMime,
 } from '../src/services/attachmentService.js';
 import { buildSystemPrompt, getDefaultPersonality } from '../src/services/personalityEngine.js';
+import { generateDocumentFile } from '../src/services/documentService.js';
 import {
   createPresentationJob,
   generatePptxBuffer,
@@ -562,5 +563,24 @@ test('analyzeAttachment supports IMAGE messageType without extension and sends X
     env.CHATINLOVE_BOT_TOKEN = prevBotToken;
     env.GEMINI_API_KEY = prevGeminiKey;
     globalThis.fetch = prevFetch;
+  }
+});
+
+test('detectNaturalSkillHint detects CREATE_DOCUMENT and generateDocumentFile creates downloadable file', async () => {
+  assert.equal(detectNaturalSkillHint('ធ្វើជាឯកសារ ផែនការវេបសាយសាលា').hint, 'CREATE_DOCUMENT');
+  assert.equal(detectNaturalSkillHint('Create a document for School Website Plan').hint, 'CREATE_DOCUMENT');
+
+  const prevKey = env.GEMINI_API_KEY;
+  env.GEMINI_API_KEY = '';
+  try {
+    const doc = await generateDocumentFile({
+      topic: 'School Website Plan md',
+      lang: 'km',
+    });
+    assert.equal(doc.format, 'md');
+    assert.ok(doc.fileName.endsWith('.md'));
+    assert.ok(doc.buffer.toString('utf8').includes('School Website Plan'));
+  } finally {
+    env.GEMINI_API_KEY = prevKey;
   }
 });

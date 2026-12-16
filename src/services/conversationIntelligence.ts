@@ -15,7 +15,13 @@ export type ConversationIntent =
 
 export type GroupNeed = 'NONE' | 'DIRECT_RESPONSE' | 'OFFER_HELP' | 'PREVENT_INTERRUPTION';
 
-export type NaturalSkillHint = 'CREATE_TASK' | 'CREATE_PRESENTATION' | 'RESEARCH' | 'SUMMARIZE' | null;
+export type NaturalSkillHint =
+  | 'CREATE_TASK'
+  | 'CREATE_PRESENTATION'
+  | 'CREATE_DOCUMENT'
+  | 'RESEARCH'
+  | 'SUMMARIZE'
+  | null;
 
 export interface ConversationContextAnalysis {
   isGroup: boolean;
@@ -33,6 +39,9 @@ export interface ConversationContextAnalysis {
 
 const SLIDE_NL_PATTERN =
   /(?:create|make|build|generate|prepare|បង្កើត|ធ្វើ|រៀបចំ)\s+(?:a\s+)?(?:ppt|pptx|powerpoint|slides?|presentation|ស្លាយ|បទបង្ហាញ)(?:\s+(?:about|on|for|អំពី|ពី)\s+(.+))?/i;
+
+const DOC_NL_PATTERN =
+  /(?:(?:create|make|write|generate|send|export|save|prepare)\s+(?:a\s+|an\s+|as\s+)?(?:doc|document|file|report|markdown|html|txt|csv|json)|(?:ធ្វើ|បង្កើត|ផ្ញើ|សរសេរ|រក្សាទុក)\s*(?:ជា\s*)?(?:ឯកសារ|ហ្វាល់|file|doc|document))(?:\s*(?:about|on|for|of|អំពី|ពី|:)?\s*(.+))?/i;
 
 const TASK_NL_PATTERN =
   /(?:create|add|make|assign|track|បង្កើត|ដាក់|បន្ថែម)\s+(?:a\s+)?(?:task|todo|action item|ការងារ|ភារកិច្ច)(?:\s*(?::|to|for|អំពី|គឺ)?\s+(.+))?/i;
@@ -72,6 +81,14 @@ export function detectNaturalSkillHint(text: string): {
     return {
       hint: 'CREATE_PRESENTATION',
       extractedTopicOrTitle: slideMatch[1]?.trim() || clean,
+    };
+  }
+
+  const docMatch = clean.match(DOC_NL_PATTERN);
+  if (docMatch) {
+    return {
+      hint: 'CREATE_DOCUMENT',
+      extractedTopicOrTitle: docMatch[1]?.trim() || clean,
     };
   }
 

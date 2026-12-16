@@ -24,6 +24,7 @@ import {
   setUserMemoryConsent,
 } from './memoryEngine.js';
 import { buildSystemPrompt, getCreatorSummary } from './personalityEngine.js';
+import { generateDocumentFile } from './documentService.js';
 import { runTechnicalResearch } from './researchService.js';
 import {
   createPresentationJob,
@@ -60,7 +61,7 @@ interface GeminiDecisionOutput {
   response: string | null;
   replyFormat?: 'TEXT' | 'VOICE';
   memoryToSave?: string | null;
-  skillName?: 'CREATE_TASK' | 'CREATE_PRESENTATION' | 'RESEARCH' | null;
+  skillName?: 'CREATE_TASK' | 'CREATE_PRESENTATION' | 'CREATE_DOCUMENT' | 'RESEARCH' | null;
   skillArgs?: { title?: string; topic?: string } | null;
 }
 
@@ -131,6 +132,16 @@ async function callGeminiOrchestrator(params: {
         reason: 'Natural-language presentation request without slash command',
         response: null,
         skillName: 'CREATE_PRESENTATION',
+        skillArgs: { topic: topicOrTitle },
+      };
+    }
+    if (hint === 'CREATE_DOCUMENT' && topicOrTitle) {
+      return {
+        decision: 'USE_SKILL',
+        intent: 'DOCUMENT_REQUEST',
+        reason: 'Natural-language document/file request without slash command',
+        response: null,
+        skillName: 'CREATE_DOCUMENT',
         skillArgs: { topic: topicOrTitle },
       };
     }
@@ -230,8 +241,8 @@ Return STRICT JSON ONLY (no markdown fences):
   "response": "string or null (MUST be null when decision is STAY_SILENT)",
   "replyFormat": "TEXT | VOICE (choose VOICE whenever the user asks to hear your voice, wants a story/greeting spoken aloud, or a spoken reply feels warmer and more natural; otherwise TEXT). IMPORTANT: When replyFormat is VOICE (or the user sent a voice note), write 'response' like natural, warm SPOKEN conversation—short rhythmic sentences, natural pauses, NO emojis, NO bullet lists, NO markdown, NO URLs.",
   "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)",
-  "skillName": "CREATE_TASK | CREATE_PRESENTATION | RESEARCH | null (only when decision is USE_SKILL)",
-  "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic if CREATE_PRESENTATION or RESEARCH" }
+  "skillName": "CREATE_TASK | CREATE_PRESENTATION | CREATE_DOCUMENT | RESEARCH | null (only when decision is USE_SKILL — use CREATE_DOCUMENT whenever the user asks to create or send a file/document)",
+  "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic or instructions if CREATE_PRESENTATION, CREATE_DOCUMENT, or RESEARCH" }
 }`;
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
@@ -581,6 +592,30 @@ async function handleBuiltInCommand(
     void sendBotChatAction({ chatId, action: 'TYPING' });
     const report = await runTechnicalResearch(topic, lang);
     await sendBotMessage({ chatId, text: report.markdown });
+    return true;
+  }
+
+  if (lower.startsWith('/doc') || lower.startsWith('/file')) {
+    const docArg = trimmed.replace(/^\/(?:doc|file)\b/i, '').trim();
+    if (!docArg) {
+      await sendBotMessage({
+        chatId,
+        text: lang === 'km'
+          ? '📄 សូមបញ្ជាក់ប្រធានបទ ឧ. `/doc ផែនការគម្រោងវេបសាយសាលា` ឬ `/doc md ផែនការគម្រោង`'
+          : '📄 Please provide a topic, e.g. `/doc School Website Plan` or `/doc md Project Spec`',
+      });
+      return true;
+    }
+    void sendBotChatAction({ chatId, action: 'TYPING' });
+    const generated = await generateDocumentFile({ topic: docArg, lang });
+    await sendBotMedia({
+      chatId,
+      buffer: generated.buffer,
+      fileName: generated.fileName,
+      mimeType: generated.mimeType,
+      messageType: 'FILE',
+      caption: lang === 'km' ? `📄 ឯកសារ "${generated.fileName}" រួចរាល់ហើយ!` : `📄 Document "${generated.fileName}" is ready!`,
+    });
     return true;
   }
 
@@ -1039,6 +1074,28 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
             { text: lang === 'km' ? '❌ បដិសេធ' : '❌ Decline', callbackData: `task:decline:${task.id}` },
           ],
         ],
+      });
+    } else if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'CREATE_DOCUMENT') {
+      const docTopic = aiOut.skillArgs?.topic || text || 'Project Document';
+      const recentHistoryText = history
+        .slice(-8)
+        .map((m) => `${m.isBot ? 'In Love Assistance' : m.senderName}: ${m.content}`)
+        .join('\n');
+      const generated = await generateDocumentFile({
+        topic: docTopic,
+        lang,
+        recentHistory: recentHistoryText,
+      });
+      sentBotText = lang === 'km'
+        ? `📄 ឯកសារ "${generated.fileName}" ត្រូវបានរៀបចំ និងផ្ញើជូនរួចរាល់ហើយ! តើអ្នកចង់កែសម្រួលឬបន្ថែមចំណុចណាទៀតទេ?`
+        : `📄 Document "${generated.fileName}" has been created and sent! Would you like me to adjust or add anything?`;
+      await sendBotMedia({
+        chatId,
+        buffer: generated.buffer,
+        fileName: generated.fileName,
+        mimeType: generated.mimeType,
+        messageType: 'FILE',
+        caption: sentBotText,
       });
     } else if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'RESEARCH' && aiOut.skillArgs?.topic) {
       const report = await runTechnicalResearch(aiOut.skillArgs.topic, lang);
