@@ -26,7 +26,8 @@ export function getLanguageInstruction(lang: SupportedLang): string {
   if (lang === 'km') {
     return (
       'STRICT LANGUAGE RULE: Write your response in natural, well-spelled Khmer (ភាសាខ្មែរត្រឹមត្រូវតាមអក្ខរាវិរុទ្ធ). ' +
-      'Avoid broken Khmer typos (e.g., never write "អូំ" or "អីឱ្យ"). ' +
+      'Avoid broken Khmer typos (e.g., never write "អូំ", "អីឱ្យ", "ចាស់" instead of "បាទ/ចាស", or "ហ៎ា"). ' +
+      'Keep a friendly, respectful teammate tone—NEVER use romantic or overly intimate nicknames like "បងសម្លាញ់" or "សម្លាញ់". ' +
       'Friendly casual English words (like "friend", "ok", "team") or technical terms/@usernames are fine when natural, ' +
       'and do not repeat the user\'s name multiple times in one message. ' +
       'NEVER output Thai, Lao, Vietnamese, or Chinese characters.'

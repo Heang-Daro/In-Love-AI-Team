@@ -34,6 +34,7 @@ import {
   updatePresentationJobStatus,
 } from './presentationService.js';
 import {
+  AiTask,
   createTask,
   formatTaskList,
   listTasks,
@@ -105,6 +106,7 @@ async function callGeminiOrchestrator(params: {
   mustRespond: boolean;
   history: ContextMessage[];
   memories: MemoryItem[];
+  tasks?: AiTask[];
   memoryAllowed: boolean;
   senderName: string;
   userText: string;
@@ -187,6 +189,9 @@ async function callGeminiOrchestrator(params: {
   const memoryBlock = params.memories.length
     ? params.memories.map((m) => `- [#${m.id} ${m.memoryType}] ${m.content}`).join('\n')
     : '(none)';
+  const tasksBlock = params.tasks?.length
+    ? params.tasks.map((t) => `- [${t.status}] ${t.title}`).join('\n')
+    : '(none)';
   const analysisBlock = params.analysis
     ? [
         `PARTICIPANTS IN THREAD: ${params.analysis.participants.join(', ') || params.senderName}`,
@@ -207,6 +212,9 @@ MEMORY CONSENT: ${params.memoryAllowed ? 'ALLOWED' : 'DISABLED'}
 ${analysisBlock ? `\nCONVERSATION INTELLIGENCE:\n${analysisBlock}\n` : ''}
 APPROVED SCOPED MEMORIES:
 ${memoryBlock}
+
+ACTIVE TASKS IN THIS CONVERSATION:
+${tasksBlock}
 
 RECENT CHAT CONTEXT:
 ${transcript || '(none)'}
@@ -949,6 +957,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
     const memories = memoryAllowed
       ? await listScopedMemories(scope.scopeType, scope.scopeId, 10)
       : [];
+    const tasks = await listTasks(conversationId, 15);
     const analysis =
       stage1.analysis ||
       analyzeConversationContext({
@@ -964,6 +973,7 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       mustRespond: stage1.action === 'MUST_RESPOND',
       history,
       memories,
+      tasks,
       memoryAllowed,
       senderName: msg.sender.name || 'Friend',
       userText: text,
