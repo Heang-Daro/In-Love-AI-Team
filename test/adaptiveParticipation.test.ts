@@ -585,9 +585,13 @@ test('detectNaturalSkillHint detects CREATE_DOCUMENT and generateDocumentFile cr
       topic: 'ផែនការគម្រោង',
       lang: 'km',
     });
-    assert.equal(defaultDoc.format, 'txt');
-    assert.ok(defaultDoc.fileName.endsWith('.txt'));
-    assert.ok(!defaultDoc.buffer.toString('utf8').includes('<!DOCTYPE html>'));
+    assert.equal(defaultDoc.format, 'docx');
+    assert.ok(defaultDoc.fileName.endsWith('.docx'));
+    assert.equal(
+      defaultDoc.mimeType,
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    assert.equal(defaultDoc.buffer.subarray(0, 2).toString('utf8'), 'PK');
   } finally {
     env.GEMINI_API_KEY = prevKey;
   }
