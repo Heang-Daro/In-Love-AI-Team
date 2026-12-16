@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
 import { AiDecisionType, ChatInLoveWebhookPayload, ContextMessage, ConversationSettings } from '../types/webhook.js';
 import { evaluateStage1Participation } from './adaptiveParticipation.js';
+import { evaluateResumeHandoffAttempt, isDuplicateSpamMessage } from './antiSpamGuard.js';
 import { analyzeConversationContext, ConversationContextAnalysis, isResumeOrCvRequest } from './conversationIntelligence.js';
 import { analyzeAttachment } from './attachmentService.js';
 import {
@@ -981,24 +982,54 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       });
     }
 
-    // 2.4 Strict CV/Resume handoff — zero tips/hints, always redirect to @resume_builder_bot
+    // 2.4 Strict CV/Resume handoff — zero tips/hints, with anti-spam escalation & DM cooldown
     if (isResumeOrCvRequest(text) || isResumeOrCvRequest(msg.fileName || '')) {
-      const resumeHandle = `@${env.RESUME_BOT_USERNAME.replace(/^@/, '')}`;
-      const handoffText =
-        lang === 'km'
-          ? `ចំពោះរាល់ការងារដែលទាក់ទងនឹង CV ឬប្រវត្តិរូបសង្ខេប (Resume) សូមទាក់ទងទៅកាន់ ${resumeHandle} ដោយផ្ទាល់ណា! ខាងគាត់ជាអ្នកទទួលបន្ទុកផ្នែកនេះទាំងស្រុង — ខ្ញុំបានជូនដំណឹងទៅគាត់ឱ្យផ្ញើសារជួយអ្នកផ្ទាល់ហើយ។`
-          : `For anything related to CVs or resumes, please message ${resumeHandle} directly—they handle all CV and resume requests, and I have notified them to message you directly!`;
-      const greetingText =
-        lang === 'km'
-          ? `សួស្តី ${msg.sender.name || 'មិត្ត'}! In Love Assistance បានប្រាប់ខ្ញុំថាអ្នកកំពុងត្រូវការជំនួយរឿង CV/Resume 💼 តើអ្នកចង់បង្កើត CV ថ្មី ឬកែសម្រួល CV ដែលមានស្រាប់?`
-          : `Hi ${msg.sender.name || 'there'}! In Love Assistance let me know you need help with a CV/Resume 💼 Would you like to create a new resume or update an existing one?`;
-      void handoffToOfficialBot({
-        targetBotUsername: env.RESUME_BOT_USERNAME,
-        targetUserId: senderId,
-        sourceConversationId: conversationId,
-        userMessage: text,
-        greetingText,
+      const handoffPlan = evaluateResumeHandoffAttempt({
+        conversationId,
+        userId: senderId,
       });
+
+      if (handoffPlan.stage === 'SILENT') {
+        await logAiInteraction({
+          conversationId,
+          userId: senderId,
+          inputMessageId: msg.messageId,
+          decision: 'STAY_SILENT',
+          intent: 'RESUME_SPAM_SUPPRESSED',
+          reason: 'Repeated CV/Resume spam from same user within cooldown window',
+          responseText: null,
+        });
+        await markEventStatus(payload.updateId, 'SILENT');
+        return;
+      }
+
+      const resumeHandle = `@${env.RESUME_BOT_USERNAME.replace(/^@/, '')}`;
+      let handoffText: string;
+      if (handoffPlan.stage === 'REMINDER_NO_MENTION') {
+        handoffText =
+          lang === 'km'
+            ? 'ខ្ញុំបានជូនដំណឹងទៅខាង Resume Builder រួចហើយណា! សូមចូលឆាតជាមួយគាត់ផ្ទាល់ ឬបើមានការងារផ្សេងទៀតក្រៅពី CV អាចប្រាប់ខ្ញុំបាន 😊'
+            : 'I have already forwarded you to Resume Builder! Please message them directly—or let me know if I can help you with anything other than a CV 😊';
+      } else {
+        handoffText =
+          lang === 'km'
+            ? `ចំពោះរាល់ការងារដែលទាក់ទងនឹង CV ឬប្រវត្តិរូបសង្ខេប (Resume) សូមទាក់ទងទៅកាន់ ${resumeHandle} ដោយផ្ទាល់ណា! ខាងគាត់ជាអ្នកទទួលបន្ទុកផ្នែកនេះទាំងស្រុង — ខ្ញុំបានជូនដំណឹងទៅគាត់ឱ្យផ្ញើសារជួយអ្នកផ្ទាល់ហើយ។`
+            : `For anything related to CVs or resumes, please message ${resumeHandle} directly—they handle all CV and resume requests, and I have notified them to message you directly!`;
+        if (handoffPlan.shouldTriggerDm) {
+          const greetingText =
+            lang === 'km'
+              ? `សួស្តី ${msg.sender.name || 'មិត្ត'}! In Love Assistance បានប្រាប់ខ្ញុំថាអ្នកកំពុងត្រូវការជំនួយរឿង CV/Resume 💼 តើអ្នកចង់បង្កើត CV ថ្មី ឬកែសម្រួល CV ដែលមានស្រាប់?`
+              : `Hi ${msg.sender.name || 'there'}! In Love Assistance let me know you need help with a CV/Resume 💼 Would you like to create a new resume or update an existing one?`;
+          void handoffToOfficialBot({
+            targetBotUsername: env.RESUME_BOT_USERNAME,
+            targetUserId: senderId,
+            sourceConversationId: conversationId,
+            userMessage: text,
+            greetingText,
+          });
+        }
+      }
+
       await sendTextOrVoiceReply({
         chatId,
         text: handoffText,
@@ -1020,11 +1051,26 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         userId: senderId,
         inputMessageId: msg.messageId,
         decision: 'RESPOND',
-        intent: 'RESUME_BOT_HANDOFF',
-        reason: 'Strict CV/Resume boundary — redirected to dedicated Resume bot without advice',
+        intent: handoffPlan.stage === 'REMINDER_NO_MENTION' ? 'RESUME_BOT_REMINDER' : 'RESUME_BOT_HANDOFF',
+        reason: `Strict CV/Resume boundary (${handoffPlan.stage})`,
         responseText: handoffText,
       });
       await markEventStatus(payload.updateId, 'PROCESSED');
+      return;
+    }
+
+    // 2.4b Duplicate-message spam guard (suppress identical repeated messages within 2 minutes)
+    if (isDuplicateSpamMessage({ conversationId, userId: senderId, text })) {
+      await logAiInteraction({
+        conversationId,
+        userId: senderId,
+        inputMessageId: msg.messageId,
+        decision: 'STAY_SILENT',
+        intent: 'DUPLICATE_SPAM_SUPPRESSED',
+        reason: 'Identical repeated message from same user within 2 minutes',
+        responseText: null,
+      });
+      await markEventStatus(payload.updateId, 'SILENT');
       return;
     }
 

@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { env } from '../src/config/env.js';
 import { evaluateStage1Participation } from '../src/services/adaptiveParticipation.js';
+import {
+  evaluateResumeHandoffAttempt,
+  isDuplicateSpamMessage,
+  resetAntiSpamStateForTests,
+} from '../src/services/antiSpamGuard.js';
 import { isGroupSettingsAdmin, processIncomingWebhook } from '../src/services/aiOrchestrator.js';
 import {
   analyzeConversationContext,
@@ -250,6 +255,36 @@ test('generates structured technical research report in Khmer and English', asyn
   }
 });
 
+test('antiSpamGuard escalates repeated CV handoffs and suppresses duplicate spam', () => {
+  resetAntiSpamStateForTests();
+  const baseNow = 1_700_000_000_000;
+
+  const first = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow });
+  assert.deepEqual(first, { stage: 'FIRST_HANDOFF', shouldTriggerDm: true });
+
+  const second = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow + 10_000 });
+  assert.deepEqual(second, { stage: 'REMINDER_NO_MENTION', shouldTriggerDm: false });
+
+  const third = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow + 20_000 });
+  assert.deepEqual(third, { stage: 'SILENT', shouldTriggerDm: false });
+
+  const later = evaluateResumeHandoffAttempt({
+    conversationId: 'c_spam_2',
+    userId: 'u_spam',
+    nowMs: baseNow + 20 * 60 * 1000,
+  });
+  assert.deepEqual(later, { stage: 'FIRST_HANDOFF', shouldTriggerDm: false });
+
+  assert.equal(
+    isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow }),
+    false,
+  );
+  assert.equal(
+    isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow + 5000 }),
+    true,
+  );
+});
+
 test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory works', async () => {
   assert.equal(detectNaturalSkillHint('ជួយច្រៀងបទស្នេហាបន្តិច').hint, 'SING');
   assert.equal(detectNaturalSkillHint('Sing a song about friendship').hint, 'SING');
@@ -270,6 +305,36 @@ test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory
   } finally {
     env.GEMINI_API_KEY = prevKey;
   }
+});
+
+test('antiSpamGuard escalates repeated CV handoffs and suppresses duplicate spam', () => {
+  resetAntiSpamStateForTests();
+  const baseNow = 1_700_000_000_000;
+
+  const first = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow });
+  assert.deepEqual(first, { stage: 'FIRST_HANDOFF', shouldTriggerDm: true });
+
+  const second = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow + 10_000 });
+  assert.deepEqual(second, { stage: 'REMINDER_NO_MENTION', shouldTriggerDm: false });
+
+  const third = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow + 20_000 });
+  assert.deepEqual(third, { stage: 'SILENT', shouldTriggerDm: false });
+
+  const later = evaluateResumeHandoffAttempt({
+    conversationId: 'c_spam_2',
+    userId: 'u_spam',
+    nowMs: baseNow + 20 * 60 * 1000,
+  });
+  assert.deepEqual(later, { stage: 'FIRST_HANDOFF', shouldTriggerDm: false });
+
+  assert.equal(
+    isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow }),
+    false,
+  );
+  assert.equal(
+    isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow + 5000 }),
+    true,
+  );
 });
 
 test('enforces Group Admin role on group AI settings and uses consistent bot identity', () => {
@@ -621,6 +686,36 @@ test('detectNaturalSkillHint detects CREATE_DOCUMENT and generateDocumentFile cr
   }
 });
 
+test('antiSpamGuard escalates repeated CV handoffs and suppresses duplicate spam', () => {
+  resetAntiSpamStateForTests();
+  const baseNow = 1_700_000_000_000;
+
+  const first = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow });
+  assert.deepEqual(first, { stage: 'FIRST_HANDOFF', shouldTriggerDm: true });
+
+  const second = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow + 10_000 });
+  assert.deepEqual(second, { stage: 'REMINDER_NO_MENTION', shouldTriggerDm: false });
+
+  const third = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow + 20_000 });
+  assert.deepEqual(third, { stage: 'SILENT', shouldTriggerDm: false });
+
+  const later = evaluateResumeHandoffAttempt({
+    conversationId: 'c_spam_2',
+    userId: 'u_spam',
+    nowMs: baseNow + 20 * 60 * 1000,
+  });
+  assert.deepEqual(later, { stage: 'FIRST_HANDOFF', shouldTriggerDm: false });
+
+  assert.equal(
+    isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow }),
+    false,
+  );
+  assert.equal(
+    isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow + 5000 }),
+    true,
+  );
+});
+
 test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory works', async () => {
   assert.equal(detectNaturalSkillHint('ជួយច្រៀងបទស្នេហាបន្តិច').hint, 'SING');
   assert.equal(detectNaturalSkillHint('Sing a song about friendship').hint, 'SING');
@@ -641,4 +736,34 @@ test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory
   } finally {
     env.GEMINI_API_KEY = prevKey;
   }
+});
+
+test('antiSpamGuard escalates repeated CV handoffs and suppresses duplicate spam', () => {
+  resetAntiSpamStateForTests();
+  const baseNow = 1_700_000_000_000;
+
+  const first = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow });
+  assert.deepEqual(first, { stage: 'FIRST_HANDOFF', shouldTriggerDm: true });
+
+  const second = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow + 10_000 });
+  assert.deepEqual(second, { stage: 'REMINDER_NO_MENTION', shouldTriggerDm: false });
+
+  const third = evaluateResumeHandoffAttempt({ conversationId: 'c_spam', userId: 'u_spam', nowMs: baseNow + 20_000 });
+  assert.deepEqual(third, { stage: 'SILENT', shouldTriggerDm: false });
+
+  const later = evaluateResumeHandoffAttempt({
+    conversationId: 'c_spam_2',
+    userId: 'u_spam',
+    nowMs: baseNow + 20 * 60 * 1000,
+  });
+  assert.deepEqual(later, { stage: 'FIRST_HANDOFF', shouldTriggerDm: false });
+
+  assert.equal(
+    isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow }),
+    false,
+  );
+  assert.equal(
+    isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow + 5000 }),
+    true,
+  );
 });
