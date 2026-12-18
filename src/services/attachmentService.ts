@@ -1,7 +1,12 @@
+import JSZip from 'jszip';
 import { env } from '../config/env.js';
 import { getLanguageInstruction, sanitizeThaiScript, type SupportedLang } from './languageDetector.js';
 
 const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 const SUPPORTED_EXACT_MIMES = new Set([
   'application/pdf',
@@ -10,6 +15,10 @@ const SUPPORTED_EXACT_MIMES = new Set([
   'text/plain',
   'text/markdown',
   'text/csv',
+  'text/html',
+  DOCX_MIME,
+  PPTX_MIME,
+  XLSX_MIME,
 ]);
 
 export interface AttachmentValidationResult {
@@ -69,8 +78,23 @@ export function isSupportedAttachmentMime(
   if (ext === 'pdf') {
     return { valid: true, normalizedMime: 'application/pdf' };
   }
-  if (['txt', 'md', 'csv', 'json', 'log'].includes(ext)) {
-    return { valid: true, normalizedMime: ext === 'json' ? 'application/json' : 'text/plain' };
+  if (ext === 'docx') {
+    return { valid: true, normalizedMime: DOCX_MIME };
+  }
+  if (ext === 'pptx') {
+    return { valid: true, normalizedMime: PPTX_MIME };
+  }
+  if (ext === 'xlsx') {
+    return { valid: true, normalizedMime: XLSX_MIME };
+  }
+  if (['txt', 'md', 'csv', 'json', 'log', 'html', 'htm', 'xml'].includes(ext)) {
+    return {
+      valid: true,
+      normalizedMime: ext === 'json' ? 'application/json' : ext === 'html' || ext === 'htm' ? 'text/html' : 'text/plain',
+    };
+  }
+  if (normalizedType === 'FILE' && (!rawMime || rawMime === 'application/octet-stream')) {
+    return { valid: true, normalizedMime: 'application/octet-stream' };
   }
 
   return {
@@ -142,8 +166,8 @@ export async function analyzeAttachment(params: {
   const mimeCheck = isSupportedAttachmentMime(params.mimeType, params.fileName, params.messageType);
   if (!mimeCheck.valid || !mimeCheck.normalizedMime) {
     return params.lang === 'km'
-      ? '📄 ខ្ញុំអាចវិភាគរូបភាព (PNG/JPG/WEBP), សារសំឡេង (Voice), PDF, និងឯកសារអក្សរ (TXT/MD/CSV/JSON) បាន។'
-      : '📄 I currently support analyzing images (PNG/JPG/WEBP), voice notes, PDFs, and text files (TXT/MD/CSV/JSON).';
+      ? '📄 ខ្ញុំអាចវិភាគរូបភាព (PNG/JPG/WEBP), សារសំឡេង (Voice), PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), និងឯកសារអក្សរ (TXT/MD/CSV/JSON) បាន។'
+      : '📄 I support analyzing images (PNG/JPG/WEBP), voice notes, PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), and text files (TXT/MD/CSV/JSON).';
   }
 
   if (!env.GEMINI_API_KEY) {
@@ -184,14 +208,32 @@ export async function analyzeAttachment(params: {
 
     const buffer = Buffer.from(arrayBuf);
     const responseMime = (fileRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    const mime =
+    let mime =
       responseMime &&
       responseMime !== 'application/octet-stream' &&
       (responseMime.startsWith('image/') ||
         responseMime.startsWith('audio/') ||
-        responseMime === 'application/pdf')
+        SUPPORTED_EXACT_MIMES.has(responseMime))
         ? responseMime
         : mimeCheck.normalizedMime;
+
+    // Magic-byte sniffing when generic octet-stream was sent
+    if (mime === 'application/octet-stream') {
+      if (buffer.subarray(0, 5).toString('ascii') === '%PDF-') {
+        mime = 'application/pdf';
+      } else if (buffer.subarray(0, 2).toString('ascii') === 'PK') {
+        const zipProbe = await JSZip.loadAsync(buffer).catch(() => null);
+        if (zipProbe) {
+          if (zipProbe.file('word/document.xml')) mime = DOCX_MIME;
+          else if (Object.keys(zipProbe.files).some((k) => k.startsWith('ppt/slides/'))) mime = PPTX_MIME;
+          else if (zipProbe.file('xl/workbook.xml')) mime = XLSX_MIME;
+        }
+      } else {
+        mime = 'text/plain';
+      }
+    }
+
+    const isOfficeDoc = mime === DOCX_MIME || mime === PPTX_MIME || mime === XLSX_MIME;
     const isText = mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml';
 
     const isAudio = mime.startsWith('audio/');
@@ -230,17 +272,29 @@ export async function analyzeAttachment(params: {
       ? `${instruction}${senderInfo}${contextBlock}\n\nUser caption/question: ${params.userPrompt.trim()}`
       : `${instruction}${senderInfo}${contextBlock}`;
 
-    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = isText
-      ? [{ text: `${promptText}\n\nFile (${params.fileName || 'document'}):\n${buffer.toString('utf8').slice(0, 60_000)}` }]
-      : [
-          { text: promptText },
-          {
-            inlineData: {
-              mimeType: mime,
-              data: buffer.toString('base64'),
+    let extractedOfficeText = '';
+    if (isOfficeDoc) {
+      extractedOfficeText = await extractOfficeXmlText(buffer, mime);
+      if (!extractedOfficeText.trim()) {
+        return params.lang === 'km'
+          ? '📎 បានទទួលឯកសារ Office ប៉ុន្តែមិនអាចស្រង់អក្សរចេញពីឯកសារនេះបានទេ (អាចជាឯកសារស្កេនជារូបភាព ឬជាប់ Password)។'
+          : '📎 Received the Office file, but no readable text could be extracted (it may be scanned images or password-protected).';
+      }
+    }
+
+    const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = isOfficeDoc
+      ? [{ text: `${promptText}\n\nExtracted Document (${params.fileName || mime}):\n${extractedOfficeText.slice(0, 60_000)}` }]
+      : isText
+        ? [{ text: `${promptText}\n\nFile (${params.fileName || 'document'}):\n${buffer.toString('utf8').slice(0, 60_000)}` }]
+        : [
+            { text: promptText },
+            {
+              inlineData: {
+                mimeType: mime,
+                data: buffer.toString('base64'),
+              },
             },
-          },
-        ];
+          ];
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
     const aiRes = await fetch(endpoint, {
@@ -251,7 +305,7 @@ export async function analyzeAttachment(params: {
         contents: [{ role: 'user', parts }],
         generationConfig: {
           temperature: 0.35,
-          maxOutputTokens: 1200,
+          maxOutputTokens: 2500,
         },
       }),
     });
@@ -282,5 +336,67 @@ export async function analyzeAttachment(params: {
       : `❌ Could not process attachment: ${msg}`;
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+function stripXmlTags(xml: string): string {
+  return xml
+    .replace(/<\/(?:w:p|a:p|w:tr|row|si)>/gi, '\n')
+    .replace(/<\/(?:w:tc|c)>/gi, '\t')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export async function extractOfficeXmlText(buffer: Buffer, mime: string): Promise<string> {
+  try {
+    const zip = await JSZip.loadAsync(buffer);
+    const entries: string[] = [];
+
+    if (mime === DOCX_MIME) {
+      const docPaths = Object.keys(zip.files)
+        .filter((p) => /^word\/(?:document|header\d*|footer\d*)\.xml$/i.test(p))
+        .sort();
+      for (const p of docPaths) {
+        const xml = await zip.file(p)?.async('text');
+        if (xml) entries.push(stripXmlTags(xml));
+      }
+    } else if (mime === PPTX_MIME) {
+      const slidePaths = Object.keys(zip.files)
+        .filter((p) => /^ppt\/slides\/slide\d+\.xml$/i.test(p))
+        .sort((a, b) => {
+          const na = Number(a.match(/slide(\d+)\.xml/i)?.[1] || 0);
+          const nb = Number(b.match(/slide(\d+)\.xml/i)?.[1] || 0);
+          return na - nb;
+        });
+      for (const p of slidePaths) {
+        const xml = await zip.file(p)?.async('text');
+        if (xml) {
+          const num = p.match(/slide(\d+)\.xml/i)?.[1] || '';
+          const text = stripXmlTags(xml);
+          if (text) entries.push(`[Slide ${num}]\n${text}`);
+        }
+      }
+    } else if (mime === XLSX_MIME) {
+      const sharedXml = await zip.file('xl/sharedStrings.xml')?.async('text');
+      if (sharedXml) entries.push(stripXmlTags(sharedXml));
+      const sheetPaths = Object.keys(zip.files)
+        .filter((p) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(p))
+        .sort();
+      for (const p of sheetPaths) {
+        const xml = await zip.file(p)?.async('text');
+        if (xml) entries.push(stripXmlTags(xml));
+      }
+    }
+
+    return entries.filter(Boolean).join('\n\n').trim();
+  } catch {
+    return '';
   }
 }

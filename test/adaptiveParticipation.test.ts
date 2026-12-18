@@ -24,6 +24,7 @@ import {
 } from '../src/services/memoryEngine.js';
 import {
   analyzeAttachment,
+  extractOfficeXmlText,
   isSafeAttachmentUrl,
   isSupportedAttachmentMime,
 } from '../src/services/attachmentService.js';
@@ -285,6 +286,26 @@ test('antiSpamGuard escalates repeated CV handoffs and suppresses duplicate spam
   );
 });
 
+test('supports reading .docx, .pptx, and .xlsx attachments and extracts text from generated docx', async () => {
+  assert.equal(isSupportedAttachmentMime(null, 'plan.docx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime(null, 'slides.pptx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime(null, 'budget.xlsx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime('application/octet-stream', null, 'FILE').valid, true);
+
+  const prevKey = env.GEMINI_API_KEY;
+  env.GEMINI_API_KEY = '';
+  try {
+    const doc = await generateDocumentFile({
+      topic: 'School Website Architecture',
+      lang: 'en',
+    });
+    const extracted = await extractOfficeXmlText(doc.buffer, doc.mimeType);
+    assert.ok(extracted.includes('School Website Architecture'));
+  } finally {
+    env.GEMINI_API_KEY = prevKey;
+  }
+});
+
 test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory works', async () => {
   assert.equal(detectNaturalSkillHint('ជួយច្រៀងបទស្នេហាបន្តិច').hint, 'SING');
   assert.equal(detectNaturalSkillHint('Sing a song about friendship').hint, 'SING');
@@ -335,6 +356,26 @@ test('antiSpamGuard escalates repeated CV handoffs and suppresses duplicate spam
     isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow + 5000 }),
     true,
   );
+});
+
+test('supports reading .docx, .pptx, and .xlsx attachments and extracts text from generated docx', async () => {
+  assert.equal(isSupportedAttachmentMime(null, 'plan.docx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime(null, 'slides.pptx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime(null, 'budget.xlsx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime('application/octet-stream', null, 'FILE').valid, true);
+
+  const prevKey = env.GEMINI_API_KEY;
+  env.GEMINI_API_KEY = '';
+  try {
+    const doc = await generateDocumentFile({
+      topic: 'School Website Architecture',
+      lang: 'en',
+    });
+    const extracted = await extractOfficeXmlText(doc.buffer, doc.mimeType);
+    assert.ok(extracted.includes('School Website Architecture'));
+  } finally {
+    env.GEMINI_API_KEY = prevKey;
+  }
 });
 
 test('enforces Group Admin role on group AI settings and uses consistent bot identity', () => {
@@ -716,6 +757,26 @@ test('antiSpamGuard escalates repeated CV handoffs and suppresses duplicate spam
   );
 });
 
+test('supports reading .docx, .pptx, and .xlsx attachments and extracts text from generated docx', async () => {
+  assert.equal(isSupportedAttachmentMime(null, 'plan.docx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime(null, 'slides.pptx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime(null, 'budget.xlsx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime('application/octet-stream', null, 'FILE').valid, true);
+
+  const prevKey = env.GEMINI_API_KEY;
+  env.GEMINI_API_KEY = '';
+  try {
+    const doc = await generateDocumentFile({
+      topic: 'School Website Architecture',
+      lang: 'en',
+    });
+    const extracted = await extractOfficeXmlText(doc.buffer, doc.mimeType);
+    assert.ok(extracted.includes('School Website Architecture'));
+  } finally {
+    env.GEMINI_API_KEY = prevKey;
+  }
+});
+
 test('detectNaturalSkillHint detects SING and TELL_STORY and generateSongOrStory works', async () => {
   assert.equal(detectNaturalSkillHint('ជួយច្រៀងបទស្នេហាបន្តិច').hint, 'SING');
   assert.equal(detectNaturalSkillHint('Sing a song about friendship').hint, 'SING');
@@ -766,4 +827,24 @@ test('antiSpamGuard escalates repeated CV handoffs and suppresses duplicate spam
     isDuplicateSpamMessage({ conversationId: 'c_dup', userId: 'u_dup', text: 'សួស្តី', nowMs: baseNow + 5000 }),
     true,
   );
+});
+
+test('supports reading .docx, .pptx, and .xlsx attachments and extracts text from generated docx', async () => {
+  assert.equal(isSupportedAttachmentMime(null, 'plan.docx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime(null, 'slides.pptx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime(null, 'budget.xlsx', 'FILE').valid, true);
+  assert.equal(isSupportedAttachmentMime('application/octet-stream', null, 'FILE').valid, true);
+
+  const prevKey = env.GEMINI_API_KEY;
+  env.GEMINI_API_KEY = '';
+  try {
+    const doc = await generateDocumentFile({
+      topic: 'School Website Architecture',
+      lang: 'en',
+    });
+    const extracted = await extractOfficeXmlText(doc.buffer, doc.mimeType);
+    assert.ok(extracted.includes('School Website Architecture'));
+  } finally {
+    env.GEMINI_API_KEY = prevKey;
+  }
 });

@@ -268,20 +268,20 @@ async function generateStructuredDocxContent(params: {
 }): Promise<StructuredDocContent> {
   if (env.GEMINI_API_KEY) {
     const prompt = [
-      `You are In Love Assistance creating a rich, executive-grade Word document (.docx).`,
+      `You are In Love Assistance creating a comprehensive, executive-grade Word document (.docx) with deep, accurate domain detail.`,
       getLanguageInstruction(params.lang),
-      params.recentHistory ? `Recent chat context:\n${params.recentHistory}` : '',
+      params.recentHistory ? `Agreed discussion & context from chat:\n${params.recentHistory}` : '',
       `User request / topic:\n${params.topic}`,
       `Return STRICT JSON ONLY (no markdown fences) matching this schema:
 {
   "title": "Clear document title",
   "subtitle": "Short subtitle or project scope",
-  "summary": "2-3 sentence executive summary",
+  "summary": "3-4 sentence executive summary covering goals, scope, and expected outcomes",
   "sections": [
     {
       "heading": "1. Section heading",
-      "paragraphs": ["Detailed paragraph..."],
-      "bullets": ["Actionable point 1", "Actionable point 2"],
+      "paragraphs": ["Thorough, concrete, well-researched paragraph with real technical/domain specifics..."],
+      "bullets": ["Detailed actionable point with owner, metric, or technical spec", "Another concrete point"],
       "table": {
         "headers": ["Column 1", "Column 2", "Column 3"],
         "rows": [["Val 1", "Val 2", "Val 3"]]
@@ -289,7 +289,11 @@ async function generateStructuredDocxContent(params: {
     }
   ]
 }
-Include 3 to 5 well-structured sections, with at least one practical table (such as timeline, role assignment, or feature breakdown). Never use markdown asterisks (**).`,
+QUALITY REQUIREMENTS:
+- Include 5 to 7 rich, detailed sections covering objectives, architecture/methodology, implementation phases, responsibilities/resources, risks/mitigation, and verification/next steps.
+- Every section must have substantive paragraphs AND concrete bullets (never shallow 1-line placeholders).
+- Include at least 2 practical tables across the document (e.g., Phase Timeline & Deliverables, Feature/Role Matrix, or Risk & Mitigation).
+- Incorporate all specifics agreed upon in the chat context accurately. Never use markdown asterisks (**).`,
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -306,7 +310,7 @@ Include 3 to 5 well-structured sections, with at least one practical table (such
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.4,
-            maxOutputTokens: 2800,
+            maxOutputTokens: 4500,
             responseMimeType: 'application/json',
           },
         }),
@@ -447,7 +451,7 @@ export async function generateDocumentFile(params: {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 2400 },
+          generationConfig: { temperature: 0.4, maxOutputTokens: 4000 },
         }),
       });
       if (res.ok) {

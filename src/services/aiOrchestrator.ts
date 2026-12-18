@@ -275,7 +275,7 @@ Return STRICT JSON ONLY (no markdown fences):
   "response": "string or null (MUST be null when decision is STAY_SILENT)",
   "replyFormat": "TEXT | VOICE (choose VOICE whenever the user asks to hear your voice, wants a story/greeting spoken aloud, or a spoken reply feels warmer and more natural; otherwise TEXT). IMPORTANT: When replyFormat is VOICE (or the user sent a voice note), write 'response' like natural, warm SPOKEN conversation—short rhythmic sentences, natural pauses, NO emojis, NO bullet lists, NO markdown, NO URLs.",
   "memoryToSave": "optional concise durable fact/preference worth remembering (ONLY if MEMORY CONSENT is ALLOWED and genuinely useful long-term, else null)",
-  "skillName": "CREATE_TASK | CREATE_PRESENTATION | CREATE_DOCUMENT | SING | TELL_STORY | RESEARCH | null (only when decision is USE_SKILL — use CREATE_DOCUMENT for files/docs, SING when asked to sing, TELL_STORY when asked to tell a story)",
+  "skillName": "CREATE_TASK | CREATE_PRESENTATION | CREATE_DOCUMENT | SING | TELL_STORY | RESEARCH | null (only when decision is USE_SKILL — ONLY use CREATE_DOCUMENT after the plan/solution has been discussed and agreed upon with the user or when the user explicitly confirms to generate the file now; otherwise use RESPOND to discuss/verify first)",
   "skillArgs": { "title": "task title if CREATE_TASK", "topic": "topic or theme if CREATE_PRESENTATION, CREATE_DOCUMENT, SING, TELL_STORY, or RESEARCH" }
 }`;
 
@@ -1185,13 +1185,12 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
       return;
     }
 
-    // Guard against Gemini claiming it sent/generated a file without invoking CREATE_DOCUMENT
+    // Guard ONLY when Gemini falsely claims it already sent/attached a file in RESPOND without calling CREATE_DOCUMENT
     if (
       aiOut.decision === 'RESPOND' &&
-      (analysis.naturalSkillHint === 'CREATE_DOCUMENT' ||
-        /(?:generated|created|sent|attached|downloadable|បង្កើត|ផ្ញើ).*(?:file|document|markdown|html|pdf|ឯកសារ|ហ្វាល់)/i.test(
-          aiOut.response || '',
-        ))
+      /(?:have\s+sent|attached|downloadable\s+file|បានផ្ញើឯកសារ|បានភ្ជាប់ឯកសារ|ទាញយកឯកសារខាងក្រោម)/i.test(
+        aiOut.response || '',
+      )
     ) {
       aiOut.decision = 'USE_SKILL';
       aiOut.skillName = 'CREATE_DOCUMENT';
