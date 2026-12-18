@@ -180,15 +180,17 @@ export async function analyzeAttachment(params: {
   const timeout = setTimeout(() => controller.abort(), 25_000);
   try {
     const fetchHeaders: Record<string, string> = {};
-    if (env.CHATINLOVE_BOT_TOKEN && env.CHATINLOVE_API_BASE_URL) {
-      try {
-        const targetOrigin = new URL(resolvedUrl).origin;
-        const apiOrigin = new URL(env.CHATINLOVE_API_BASE_URL).origin;
-        if (targetOrigin === apiOrigin) {
-          fetchHeaders['X-Bot-Token'] = env.CHATINLOVE_BOT_TOKEN;
+    if (env.CHATINLOVE_BOT_TOKEN) {
+      let attachBotToken = resolvedUrl.includes('/api/media/files/');
+      if (!attachBotToken && env.CHATINLOVE_API_BASE_URL) {
+        try {
+          attachBotToken = new URL(resolvedUrl).origin === new URL(env.CHATINLOVE_API_BASE_URL).origin;
+        } catch {
+          // Ignore URL parsing issues
         }
-      } catch {
-        // Ignore URL parsing issues; fetch without bot header
+      }
+      if (attachBotToken) {
+        fetchHeaders['X-Bot-Token'] = env.CHATINLOVE_BOT_TOKEN;
       }
     }
 
@@ -197,7 +199,8 @@ export async function analyzeAttachment(params: {
       headers: fetchHeaders,
     });
     if (!fileRes.ok) {
-      throw new Error(`Attachment download failed (${fileRes.status})`);
+      const errBody = await fileRes.text().catch(() => '');
+      throw new Error(`Attachment download failed (${fileRes.status})${errBody ? ': ' + errBody.slice(0, 120) : ''}`);
     }
     const arrayBuf = await fileRes.arrayBuffer();
     if (arrayBuf.byteLength > MAX_ATTACHMENT_BYTES) {
