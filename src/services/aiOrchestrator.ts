@@ -92,6 +92,7 @@ async function sendTextOrVoiceReply(params: {
   preferVoice: boolean;
   voiceId?: string;
   gender?: VoiceGender;
+  rate?: string;
 }): Promise<void> {
   const safeText = containsThaiScript(params.text) ? sanitizeThaiScript(params.text) : params.text;
   if (!safeText) return;
@@ -100,6 +101,7 @@ async function sendTextOrVoiceReply(params: {
       gender: params.gender,
       voice: params.voiceId,
       lang: detectLanguage(safeText),
+      rate: params.rate,
     });
     if (audio) {
       await sendBotMedia({
@@ -665,12 +667,16 @@ async function handleBuiltInCommand(
       topic: topicArg,
       lang,
     });
+    if (isSing) {
+      await sendBotMessage({ chatId, text: `🎶 ${performed}` });
+    }
     await sendTextOrVoiceReply({
       chatId,
       text: performed,
       preferVoice: true,
       voiceId: voice.voiceId,
       gender: voice.gender,
+      rate: isSing ? '-12%' : '-8%',
     });
     return true;
   }
@@ -1270,12 +1276,16 @@ export async function processIncomingWebhook(payload: ChatInLoveWebhookPayload):
         lang,
         recentHistory: recentHistoryText,
       });
+      if (mode === 'SING') {
+        await sendBotMessage({ chatId, text: `🎶 ${sentBotText}` });
+      }
       await sendTextOrVoiceReply({
         chatId,
         text: sentBotText,
         preferVoice: true,
         voiceId: activeVoice.voiceId,
         gender: activeVoice.gender,
+        rate: mode === 'SING' ? '-12%' : '-8%',
       });
     } else if (aiOut.decision === 'USE_SKILL' && aiOut.skillName === 'RESEARCH' && aiOut.skillArgs?.topic) {
       const report = await runTechnicalResearch(aiOut.skillArgs.topic, lang);

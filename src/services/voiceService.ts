@@ -203,7 +203,7 @@ export function prepareSpokenText(rawText: string): string {
  */
 export async function synthesizeSpeechAudio(
   text: string,
-  options?: { gender?: VoiceGender; voice?: string; lang?: SupportedLang; style?: string },
+  options?: { gender?: VoiceGender; voice?: string; lang?: SupportedLang; style?: string; rate?: string },
 ): Promise<SynthesizedAudio | null> {
   const cleanText = prepareSpokenText(text);
   if (!cleanText) {
@@ -230,7 +230,7 @@ export async function synthesizeSpeechAudio(
         body: JSON.stringify({
           text: cleanText,
           voice: edgeVoice,
-          rate: '+0%',
+          rate: options?.rate || '+0%',
           pitch: '+0Hz',
           ...(voiceProfile ? { voice_profile: voiceProfile } : {}),
         }),

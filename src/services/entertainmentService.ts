@@ -14,7 +14,7 @@ export async function generateSongOrStory(params: {
   if (env.GEMINI_API_KEY) {
     const modePrompt =
       params.mode === 'SING'
-        ? 'Compose a short, catchy, heartwarming original song (about 8 to 14 short rhythmic lines) that sounds lovely when read or sung aloud in a voice message. Do NOT include section headers like [Verse] or [Chorus], do NOT include emojis, markdown, or URLs—write only the pure lyrical lines with natural commas and pauses.'
+        ? 'Compose a short, gentle, rhythmic poetic serenade or sweet verse (about 6 to 10 short lines, separated by "..." for soft pauses) that sounds warm and expressive when recited slowly in a voice message. Keep each line concise and musical. Do NOT include section headers like [Verse] or [Chorus], do NOT include emojis, markdown, or URLs.'
         : 'Tell a vivid, warm, engaging short story (around 120 to 200 words) in natural spoken storytelling style. Include a gentle opening, an interesting moment, and a heartwarming ending or light question back to the listener. Do NOT include emojis, bullet points, markdown, or URLs.';
 
     const prompt = [
